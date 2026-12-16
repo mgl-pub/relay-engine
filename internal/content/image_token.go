@@ -1,12 +1,15 @@
 package content
 
 import (
-	"crypto/hmac"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
 	"net/http"
 	"net/url"
@@ -43,6 +46,14 @@ type imageParams struct {
 	Requested bool
 }
 
+func imageTokenAEAD(secret string) (cipher.AEAD, error) {
+	if len(secret) < 32 { return nil, errors.New("image signing secret must contain at least 32 characters") }
+	key := sha256.Sum256([]byte(secret))
+	block, err := aes.NewCipher(key[:])
+	if err != nil { return nil, err }
+	return cipher.NewGCM(block)
+}
+
 func parseImageParams(m filemap.Model, r *http.Request) (imageParams, error) {
 	params := imageParams{Quality: m.ImageQuality, Format: m.ImageFormat, Fit: "inside"}
 	if params.Quality == 0 { params.Quality = 82 }
@@ -51,24 +62,24 @@ func parseImageParams(m filemap.Model, r *http.Request) (imageParams, error) {
 	if len(r.URL.RawQuery) > maxImageTokenBytes { return params, errors.New("image token too large") }
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil || len(query) != 1 || len(query["t"]) != 1 || query.Get("t") == "" {
-		return params, errors.New("only one signed image token is accepted")
+		return params, errors.New("only one encrypted image token is accepted")
 	}
-	if len(m.ImageSigningSecret) < 32 { return params, errors.New("image signing is not configured") }
-
-	parts := strings.Split(query.Get("t"), ".")
-	if len(parts) != 2 { return params, errors.New("malformed image token") }
-	payloadBytes, err := base64.RawURLEncoding.DecodeString(parts[0])
-	if err != nil || len(payloadBytes) > 512 { return params, errors.New("malformed image token") }
-	signature, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil { return params, errors.New("malformed image token") }
-	mac := hmac.New(sha256.New, []byte(m.ImageSigningSecret))
-	_, _ = mac.Write([]byte(strconv.FormatUint(uint64(m.ID), 10) + "." + parts[0]))
-	if !hmac.Equal(signature, mac.Sum(nil)) { return params, errors.New("invalid image token signature") }
+	aead, err := imageTokenAEAD(m.ImageSigningSecret)
+	if err != nil { return params, err }
+	encoded, err := base64.RawURLEncoding.DecodeString(query.Get("t"))
+	if err != nil || len(encoded) <= aead.NonceSize()+aead.Overhead() || len(encoded) > maxImageTokenBytes {
+		return params, errors.New("malformed image token")
+	}
+	nonce, ciphertext := encoded[:aead.NonceSize()], encoded[aead.NonceSize():]
+	aad := []byte(strconv.FormatUint(uint64(m.ID), 10))
+	payloadBytes, err := aead.Open(nil, nonce, ciphertext, aad)
+	if err != nil || len(payloadBytes) > 512 { return params, errors.New("invalid image token") }
 
 	var payload imageTokenPayload
 	decoder := json.NewDecoder(strings.NewReader(string(payloadBytes)))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&payload); err != nil { return params, errors.New("invalid image token payload") }
+	if err := decoder.Decode(&struct{}{}); err != io.EOF { return params, errors.New("invalid image token payload") }
 	if payload.Expires <= time.Now().Unix() || payload.Expires > time.Now().Add(maxImageTokenTTL).Unix() {
 		return params, errors.New("image token expired or expiry too far in the future")
 	}
@@ -119,15 +130,16 @@ func negotiateImageType(accept string, fallback bimg.ImageType) bimg.ImageType {
 	return fallback
 }
 
-// SignImageToken creates the canonical token used by backend applications.
-// It is intentionally not exposed as a public HTTP endpoint.
+// SignImageToken creates an authenticated, opaque token for a File Map.
 func SignImageToken(mapID uint, secret string, payload imageTokenPayload) (string, error) {
-	if len(secret) < 32 { return "", errors.New("signing secret must contain at least 32 characters") }
 	if payload.Expires == 0 { return "", errors.New("expiry is required") }
+	aead, err := imageTokenAEAD(secret)
+	if err != nil { return "", err }
 	raw, err := json.Marshal(payload)
 	if err != nil { return "", err }
-	encoded := base64.RawURLEncoding.EncodeToString(raw)
-	mac := hmac.New(sha256.New, []byte(secret))
-	_, _ = mac.Write([]byte(fmt.Sprintf("%d.%s", mapID, encoded)))
-	return encoded + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), nil
+	nonce := make([]byte, aead.NonceSize())
+	if _, err := io.ReadFull(rand.Reader, nonce); err != nil { return "", err }
+	aad := []byte(fmt.Sprintf("%d", mapID))
+	sealed := aead.Seal(nonce, nonce, raw, aad)
+	return base64.RawURLEncoding.EncodeToString(sealed), nil
 }
