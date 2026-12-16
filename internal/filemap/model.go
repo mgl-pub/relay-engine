@@ -20,6 +20,8 @@ type Model struct {
 	JWTAudience string `gorm:"size:512" json:"jwt_audience,omitempty"`
 	RemoteAuthURL string `gorm:"size:2048" json:"remote_auth_url,omitempty"`
 	ImageEnabled bool `gorm:"not null;default:false" json:"image_enabled"`
+	ImageFormat string `gorm:"size:16;not null;default:original" json:"image_format"`
+	ImageQuality int `gorm:"not null;default:82" json:"image_quality"`
 	Enabled bool `gorm:"not null;default:true" json:"enabled"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -39,6 +41,8 @@ type Input struct {
 	JWTAudience string `json:"jwt_audience"`
 	RemoteAuthURL string `json:"remote_auth_url"`
 	ImageEnabled bool `json:"image_enabled"`
+	ImageFormat string `json:"image_format"`
+	ImageQuality int `json:"image_quality"`
 	Enabled *bool `json:"enabled"`
 }
 type Public struct {
@@ -57,10 +61,12 @@ type Public struct {
 	JWTAudience string `json:"jwt_audience,omitempty"`
 	RemoteAuthURL string `json:"remote_auth_url,omitempty"`
 	ImageEnabled bool `json:"image_enabled"`
+	ImageFormat string `json:"image_format"`
+	ImageQuality int `json:"image_quality"`
 	Enabled bool `json:"enabled"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
 func (m Model) ToPublic() Public {
-	return Public{ID:m.ID,Name:m.Name,PathPrefix:m.PathPrefix,SourceType:m.SourceType,BackendURL:m.BackendURL,LocalRoot:m.LocalRoot,AuthMode:m.AuthMode,TokenSource:m.TokenSource,TokenHeader:m.TokenHeader,TokenCookie:m.TokenCookie,JWTSecretConfigured:m.JWTSecret!="",JWTIssuer:m.JWTIssuer,JWTAudience:m.JWTAudience,RemoteAuthURL:m.RemoteAuthURL,ImageEnabled:m.ImageEnabled,Enabled:m.Enabled,CreatedAt:m.CreatedAt,UpdatedAt:m.UpdatedAt}
+	return Public{ID:m.ID,Name:m.Name,PathPrefix:m.PathPrefix,SourceType:m.SourceType,BackendURL:m.BackendURL,LocalRoot:m.LocalRoot,AuthMode:m.AuthMode,TokenSource:m.TokenSource,TokenHeader:m.TokenHeader,TokenCookie:m.TokenCookie,JWTSecretConfigured:m.JWTSecret!="",JWTIssuer:m.JWTIssuer,JWTAudience:m.JWTAudience,RemoteAuthURL:m.RemoteAuthURL,ImageEnabled:m.ImageEnabled,ImageFormat:m.ImageFormat,ImageQuality:m.ImageQuality,Enabled:m.Enabled,CreatedAt:m.CreatedAt,UpdatedAt:m.UpdatedAt}
 }

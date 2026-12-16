@@ -2,6 +2,14 @@ package filemap
 
 import "testing"
 
+func TestFromInputValidatesImageOutputSettings(t *testing.T) {
+	base := Input{Name:"images",PathPrefix:"/images/",SourceType:"local",LocalRoot:"/srv/images",ImageEnabled:true,ImageFormat:"webp",ImageQuality:76}
+	m,err:=fromInput(base,Model{});if err!=nil{t.Fatal(err)}
+	if m.ImageFormat!="webp"||m.ImageQuality!=76{t.Fatalf("image settings not retained: %+v",m)}
+	base.ImageFormat="gif";if _,err:=fromInput(base,Model{});err==nil{t.Fatal("unsupported image format must be rejected")}
+	base.ImageFormat="avif";base.ImageQuality=101;if _,err:=fromInput(base,Model{});err==nil{t.Fatal("out-of-range quality must be rejected")}
+}
+
 func TestFromInputRejectsInvalidBackend(t *testing.T){
 	_,err:=fromInput(Input{Name:"bad",PathPrefix:"/bad/",SourceType:"http",BackendURL:"file:///etc/passwd"},Model{})
 	if err==nil{t.Fatal("expected invalid backend URL")}

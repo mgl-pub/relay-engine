@@ -54,7 +54,7 @@ func NewHandler(s *config.Snapshot) *Handler {
 
 func (h *Handler) cacheKey(m filemap.Model, r *http.Request) string {
 	authHash := sha256.Sum256([]byte(cacheCredential(m, r)))
-	return fmt.Sprintf("%d|%s|%s|%s|%x", m.ID, m.BackendURL, m.LocalRoot, r.URL.Path+"?"+r.URL.RawQuery+"|"+r.Header.Get("Accept"), authHash)
+	return fmt.Sprintf("%d|%s|%s|%s|%s|%d|%x", m.ID, m.BackendURL, m.LocalRoot, m.ImageFormat, r.URL.Path+"?"+r.URL.RawQuery+"|"+r.Header.Get("Accept"), m.ImageQuality, authHash)
 }
 
 func cacheCredential(m filemap.Model, r *http.Request) string {
@@ -157,7 +157,7 @@ func (h *Handler) serveLocal(w http.ResponseWriter, r *http.Request, m filemap.M
 		http.NotFound(w, r)
 		return
 	}
-	if m.ImageEnabled && r.Method == http.MethodGet && hasTransform(r.URL) {
+	if m.ImageEnabled && r.Method == http.MethodGet && shouldTransform(m, r.URL) {
 		key := h.cacheKey(m, r)
 		if h.cache != nil {
 			if cached, ok := h.cache.Get(key); ok {
@@ -250,6 +250,10 @@ func hasTransform(u *url.URL) bool {
 	return u.Query().Has("w") || u.Query().Has("h") || u.Query().Has("format") || u.Query().Has("q") || u.Query().Has("fit") || u.Query().Has("position")
 }
 
+func shouldTransform(m filemap.Model, u *url.URL) bool {
+	return hasTransform(u) || (m.ImageFormat != "" && m.ImageFormat != "original")
+}
+
 func imageGravity(position string) (bimg.Gravity, error) {
 	switch position {
 	case "", "center":
@@ -285,9 +289,7 @@ func (h *Handler) transform(w http.ResponseWriter, r *http.Request, data []byte,
 		http.Error(w, "invalid image parameters", http.StatusBadRequest)
 		return
 	}
-	if quality == 0 {
-		quality = 82
-	}
+	if quality == 0 { quality = m.ImageQuality; if quality == 0 { quality = 82 } }
 	fit := strings.ToLower(strings.TrimSpace(q.Get("fit")))
 	if fit == "" {
 		fit = "inside"
@@ -327,8 +329,11 @@ func (h *Handler) transform(w http.ResponseWriter, r *http.Request, data []byte,
 		http.Error(w, "position is only supported with fit=cover", http.StatusBadRequest)
 		return
 	}
-	format := strings.ToLower(q.Get("format"))
+	format := strings.ToLower(strings.TrimSpace(q.Get("format")))
+	if format == "" { format = m.ImageFormat }
 	switch format {
+	case "original":
+		opts.Type = bimg.DetermineImageType(data)
 	case "webp":
 		opts.Type = bimg.WEBP
 	case "avif":

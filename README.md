@@ -50,6 +50,8 @@ A File Map such as `/images/` maps to an HTTP backend or a local directory. Imag
 - `?w=640&h=480&fit=fill` (stretch to exact dimensions)
 - `?w=640&h=480&fit=outside` (allow enlargement while preserving aspect ratio)
 - `?w=640&format=webp&q=82`
+
+Each File Map can set a default output format (`original`, `auto`, `webp`, `avif`, `jpeg`, or `png`) and quality in the management UI. The original source file is never modified. Explicit `format` and `q` query parameters override the per-map defaults.
 - `?format=auto` (negotiates AVIF/WebP from the Accept header)
 
 ## Configuration
