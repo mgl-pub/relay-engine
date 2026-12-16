@@ -52,9 +52,9 @@ func NewHandler(s *config.Snapshot) *Handler {
 	return &Handler{snapshot: s, client: client, cache: diskCache}
 }
 
-func (h *Handler) cacheKey(m filemap.Model, r *http.Request) string {
+func (h *Handler) cacheKey(m filemap.Model, r *http.Request, options imageParams) string {
 	authHash := sha256.Sum256([]byte(cacheCredential(m, r)))
-	return fmt.Sprintf("%d|%s|%s|%s|%s|%d|%t|%x", m.ID, m.BackendURL, m.LocalRoot, m.ImageFormat, r.URL.Path+"?"+r.URL.RawQuery+"|"+r.Header.Get("Accept"), m.ImageQuality, m.ImageStripMetadata, authHash)
+	return fmt.Sprintf("%d|%s|%s|%s|%s|%d|%d|%d|%s|%s|%s|%t|%x", m.ID, m.BackendURL, m.LocalRoot, r.URL.Path+"|"+r.Header.Get("Accept"), options.Format, options.Width, options.Height, options.Quality, options.Fit, options.Position, m.ImageFormat, m.ImageStripMetadata, authHash)
 }
 
 func cacheCredential(m filemap.Model, r *http.Request) string {
@@ -164,7 +164,7 @@ func (h *Handler) serveLocal(w http.ResponseWriter, r *http.Request, m filemap.M
 		return
 	}
 	if m.ImageEnabled && r.Method == http.MethodGet && shouldTransform(m, imageOptions) {
-		key := h.cacheKey(m, r)
+		key := h.cacheKey(m, r, imageOptions)
 		if h.cache != nil {
 			if cached, ok := h.cache.Get(key); ok {
 				h.writeCachedImage(w, cached, m)
@@ -296,7 +296,7 @@ func (h *Handler) transform(w http.ResponseWriter, r *http.Request, data []byte,
 	if metaErr != nil || meta.Size.Width <= 0 || meta.Size.Height <= 0 || int64(meta.Size.Width)*int64(meta.Size.Height) > 40_000_000 {
 		http.Error(w, "unsupported or oversized image", http.StatusUnprocessableEntity); return
 	}
-	if width > 4096 || height > 4096 || int64(width)*int64(height) > 16_777_216 {
+	if width > 4096 || height > 4096 || int64(width)*int64(height) > 16_000_000 {
 		http.NotFound(w, r); return
 	}
 	opts := bimg.Options{Width: width, Height: height, Quality: quality, Gravity: gravity, StripMetadata: m.ImageStripMetadata}
