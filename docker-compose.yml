@@ -12,7 +12,11 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
-      - ./data:/data
-      - ./cache:/cache
+      - relay-data:/data
+      - relay-cache:/cache
       # Mount host content directories read-only for local File Maps:
       # - /srv/assets:/data/assets:ro
+
+volumes:
+  relay-data:
+  relay-cache:
