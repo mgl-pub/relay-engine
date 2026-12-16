@@ -10,6 +10,17 @@ func TestFromInputValidatesImageOutputSettings(t *testing.T) {
 	base.ImageFormat="avif";base.ImageQuality=101;if _,err:=fromInput(base,Model{});err==nil{t.Fatal("out-of-range quality must be rejected")}
 }
 
+func TestFromInputValidatesImageSecuritySettings(t *testing.T) {
+	base := Input{Name:"images",PathPrefix:"/images/",SourceType:"local",LocalRoot:"/srv/images",ImageEnabled:true}
+	m,err:=fromInput(base,Model{});if err!=nil{t.Fatal(err)}
+	if !m.ImageStripMetadata { t.Fatal("metadata stripping must default to enabled") }
+	base.ImageSigningSecret="short";if _,err:=fromInput(base,Model{});err==nil{t.Fatal("short image signing secret must be rejected")}
+	base.ImageSigningSecret=string(make([]byte,32));if _,err:=fromInput(base,Model{});err!=nil{t.Fatalf("32-byte secret should be accepted: %v",err)}
+	old:=Model{ID:9,ImageSigningSecret:"existing-secret-that-is-long-enough-123",ImageStripMetadata:false}
+	updated,err:=fromInput(Input{Name:"images",PathPrefix:"/images/",SourceType:"local",LocalRoot:"/srv/images"},old);if err!=nil{t.Fatal(err)}
+	if updated.ImageSigningSecret!=old.ImageSigningSecret||updated.ImageStripMetadata!=old.ImageStripMetadata{t.Fatal("omitted security settings must be preserved on update")}
+}
+
 func TestFromInputRejectsInvalidBackend(t *testing.T){
 	_,err:=fromInput(Input{Name:"bad",PathPrefix:"/bad/",SourceType:"http",BackendURL:"file:///etc/passwd"},Model{})
 	if err==nil{t.Fatal("expected invalid backend URL")}
