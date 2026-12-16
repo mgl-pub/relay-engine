@@ -3,6 +3,7 @@ package content
 import (
 	"io"
 	"net/http"
+	"net"
 	"net/url"
 	"os"
 	"path"
@@ -22,7 +23,7 @@ type Handler struct {
 }
 
 func NewHandler(s *config.Snapshot) *Handler {
-	return &Handler{snapshot: s, client: &http.Client{Timeout: 60 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	return &Handler{snapshot: s, client: &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext, ForceAttemptHTTP2: true, MaxIdleConns: 100, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 30 * time.Second, ExpectContinueTimeout: time.Second, DisableCompression: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -126,7 +127,7 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, m filemap.Mo
 		http.Error(w, "invalid backend request", http.StatusInternalServerError)
 		return
 	}
-	for _, key := range []string{"Accept", "Range", "If-None-Match", "If-Modified-Since"} {
+	for _, key := range []string{"Accept", "Accept-Encoding", "Range", "If-None-Match", "If-Modified-Since", "If-Range", "If-Match", "If-Unmodified-Since"} {
 		if v := r.Header.Get(key); v != "" {
 			req.Header.Set(key, v)
 		}
