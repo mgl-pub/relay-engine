@@ -24,6 +24,7 @@ type Handler struct {
 	snapshot *config.Snapshot
 	client   *http.Client
 	cache    *cache.Disk
+	imageSlots chan struct{}
 }
 
 func NewHandler(s *config.Snapshot) *Handler {
@@ -45,11 +46,12 @@ func NewHandler(s *config.Snapshot) *Handler {
 	}
 	client := &http.Client{
 		Transport: transport,
+		Timeout: 60 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
 	}
-	return &Handler{snapshot: s, client: client, cache: diskCache}
+	return &Handler{snapshot: s, client: client, cache: diskCache, imageSlots: make(chan struct{}, 2)}
 }
 
 func (h *Handler) cacheKey(m filemap.Model, r *http.Request, options imageParams) string {
@@ -78,6 +80,15 @@ func authVary(m filemap.Model) string {
 		return "Cookie"
 	}
 	return "Authorization"
+}
+
+func (h *Handler) acquireImageSlot(r *http.Request) bool {
+	if h.imageSlots == nil { return true }
+	select { case h.imageSlots <- struct{}{}: return true; case <-r.Context().Done(): return false }
+}
+
+func (h *Handler) releaseImageSlot() {
+	if h.imageSlots != nil { <-h.imageSlots }
 }
 
 func (h *Handler) writeCachedImage(w http.ResponseWriter, data []byte, m filemap.Model) {
@@ -171,6 +182,8 @@ func (h *Handler) serveLocal(w http.ResponseWriter, r *http.Request, m filemap.M
 				return
 			}
 		}
+		if !h.acquireImageSlot(r) { return }
+		defer h.releaseImageSlot()
 		if info.Size() > 32<<20 {
 			http.Error(w, "image size limit exceeded", http.StatusRequestEntityTooLarge)
 			return
@@ -191,6 +204,10 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, m filemap.Mo
 	if m.ImageEnabled && r.Method == http.MethodGet && shouldTransform(m, imageOptions) {
 		cacheKey = h.cacheKey(m, r, imageOptions)
 		if h.cache != nil { if cached, ok := h.cache.Get(cacheKey); ok { h.writeCachedImage(w, cached, m); return } }
+	}
+	if cacheKey != "" {
+		if !h.acquireImageSlot(r) { return }
+		defer h.releaseImageSlot()
 	}
 	base, err := url.Parse(m.BackendURL)
 	if err != nil {
@@ -213,6 +230,7 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, m filemap.Mo
 		return
 	}
 	for _, key := range []string{"Accept", "Accept-Encoding", "Range", "If-None-Match", "If-Modified-Since", "If-Range", "If-Match", "If-Unmodified-Since"} {
+		if m.ImageEnabled && key == "Accept-Encoding" { continue }
 		if v := r.Header.Get(key); v != "" {
 			req.Header.Set(key, v)
 		}
@@ -292,6 +310,12 @@ func (h *Handler) transform(w http.ResponseWriter, r *http.Request, data []byte,
 		http.Error(w, "invalid image position", http.StatusBadRequest)
 		return
 	}
+	sourceType := bimg.DetermineImageType(data)
+	switch bimg.ImageTypeName(sourceType) {
+	case "jpeg", "png", "webp", "avif":
+	default:
+		http.Error(w, "unsupported source image format", http.StatusUnsupportedMediaType); return
+	}
 	meta, metaErr := bimg.Metadata(data)
 	if metaErr != nil || meta.Size.Width <= 0 || meta.Size.Height <= 0 || int64(meta.Size.Width)*int64(meta.Size.Height) > 40_000_000 {
 		http.Error(w, "unsupported or oversized image", http.StatusUnprocessableEntity); return
@@ -332,7 +356,7 @@ func (h *Handler) transform(w http.ResponseWriter, r *http.Request, data []byte,
 	if format == "" { format = m.ImageFormat }
 	switch format {
 	case "original":
-		opts.Type = bimg.DetermineImageType(data)
+		opts.Type = sourceType
 	case "webp":
 		opts.Type = bimg.WEBP
 	case "avif":
@@ -342,7 +366,7 @@ func (h *Handler) transform(w http.ResponseWriter, r *http.Request, data []byte,
 	case "png":
 		opts.Type = bimg.PNG
 	case "", "auto":
-		opts.Type = negotiateImageType(r.Header.Get("Accept"), bimg.DetermineImageType(data))
+		opts.Type = negotiateImageType(r.Header.Get("Accept"), sourceType)
 	default:
 		http.Error(w, "unsupported image format", http.StatusBadRequest)
 		return
