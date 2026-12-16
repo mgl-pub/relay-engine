@@ -53,15 +53,38 @@ func NewHandler(s *config.Snapshot) *Handler {
 }
 
 func (h *Handler) cacheKey(m filemap.Model, r *http.Request) string {
-	authHash := sha256.Sum256([]byte(r.Header.Get("Authorization")))
+	authHash := sha256.Sum256([]byte(cacheCredential(m, r)))
 	return fmt.Sprintf("%d|%s|%s|%s|%x", m.ID, m.BackendURL, m.LocalRoot, r.URL.Path+"?"+r.URL.RawQuery+"|"+r.Header.Get("Accept"), authHash)
 }
 
-func (h *Handler) writeCachedImage(w http.ResponseWriter, data []byte, m filemap.Model) {
-	h.writeImage(w, data, "HIT", m.AuthMode != "" && m.AuthMode != "none")
+func cacheCredential(m filemap.Model, r *http.Request) string {
+	switch m.TokenSource {
+	case "header":
+		return r.Header.Get(m.TokenHeader)
+	case "cookie":
+		c, err := r.Cookie(m.TokenCookie)
+		if err == nil { return c.Value }
+		return ""
+	default:
+		return r.Header.Get("Authorization")
+	}
 }
 
-func (h *Handler) writeImage(w http.ResponseWriter, data []byte, cacheStatus string, private bool) {
+func authVary(m filemap.Model) string {
+	switch m.TokenSource {
+	case "header":
+		if m.TokenHeader != "" { return m.TokenHeader }
+	case "cookie":
+		return "Cookie"
+	}
+	return "Authorization"
+}
+
+func (h *Handler) writeCachedImage(w http.ResponseWriter, data []byte, m filemap.Model) {
+	h.writeImage(w, data, "HIT", m.AuthMode != "" && m.AuthMode != "none", authVary(m))
+}
+
+func (h *Handler) writeImage(w http.ResponseWriter, data []byte, cacheStatus string, private bool, vary string) {
 	mime := "application/octet-stream"
 	switch bimg.ImageTypeName(bimg.DetermineImageType(data)) {
 	case "jpeg": mime = "image/jpeg"
@@ -70,7 +93,7 @@ func (h *Handler) writeImage(w http.ResponseWriter, data []byte, cacheStatus str
 	case "avif": mime = "image/avif"
 	}
 	w.Header().Set("Content-Type", mime)
-	if private { w.Header().Set("Cache-Control", "private, max-age=3600"); w.Header().Set("Vary", "Accept, Authorization") } else { w.Header().Set("Cache-Control", "public, max-age=3600"); w.Header().Set("Vary", "Accept") }
+	if private { w.Header().Set("Cache-Control", "private, max-age=3600"); w.Header().Set("Vary", "Accept, "+vary) } else { w.Header().Set("Cache-Control", "public, max-age=3600"); w.Header().Set("Vary", "Accept") }
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	if cacheStatus != "" { w.Header().Set("X-Relay-Cache", cacheStatus) }
 	_, _ = w.Write(data)
@@ -322,5 +345,5 @@ func (h *Handler) transform(w http.ResponseWriter, r *http.Request, data []byte,
 		return
 	}
 	if h.cache != nil && cacheKey != "" { _ = h.cache.Set(cacheKey, out) }
-	h.writeImage(w, out, "MISS", m.AuthMode != "" && m.AuthMode != "none")
+	h.writeImage(w, out, "MISS", m.AuthMode != "" && m.AuthMode != "none", authVary(m))
 }
