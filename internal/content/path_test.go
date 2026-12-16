@@ -1,6 +1,6 @@
 package content
 
-import "testing"
+import ("testing"; "net/url")
 
 func TestValidateResourcePath(t *testing.T) {
 	for _, path := range []string{"", "images/a.jpg", "nested/file name.jpg"} {
@@ -13,4 +13,17 @@ func TestValidateResourcePath(t *testing.T) {
 			t.Errorf("unsafe path %q was accepted", path)
 		}
 	}
+}
+
+func TestQueryIntRejectsInvalidAndRepeatedValues(t *testing.T) {
+	for _, raw := range []string{"w=abc", "w=", "w=100&w=200"} {
+		values, err := url.ParseQuery(raw)
+		if err != nil { t.Fatal(err) }
+		if _, err := queryInt(values, "w"); err == nil {
+			t.Errorf("query %q should be rejected", raw)
+		}
+	}
+	values, _ := url.ParseQuery("w=640")
+	got, err := queryInt(values, "w")
+	if err != nil || got != 640 { t.Fatalf("queryInt = %d, %v; want 640, nil", got, err) }
 }
