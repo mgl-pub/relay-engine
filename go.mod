@@ -1,6 +1,6 @@
 module github.com/mgl-pub/relay-engine
 
-go 1.24
+go 1.27
 
 require (
 	github.com/gin-gonic/gin v1.10.1
