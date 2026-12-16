@@ -2,6 +2,7 @@ package content
 
 import (
 	"io"
+	"fmt"
 	"net/http"
 	"net"
 	"net/url"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/h2non/bimg"
+	"github.com/mgl-pub/relay-engine/internal/cache"
 	"github.com/mgl-pub/relay-engine/internal/config"
 	"github.com/mgl-pub/relay-engine/internal/filemap"
 )
@@ -20,10 +22,38 @@ import (
 type Handler struct {
 	snapshot *config.Snapshot
 	client   *http.Client
+	cache    *cache.Disk
 }
 
 func NewHandler(s *config.Snapshot) *Handler {
-	return &Handler{snapshot: s, client: &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext, ForceAttemptHTTP2: true, MaxIdleConns: 100, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 30 * time.Second, ExpectContinueTimeout: time.Second, DisableCompression: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	cacheDir := os.Getenv("RELAY_CACHE_DIR")
+	if cacheDir == "" { cacheDir = "./data/cache" }
+	diskCache, _ := cache.NewDisk(cacheDir, time.Hour)
+	return &Handler{snapshot: s, cache: diskCache, client: &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext, ForceAttemptHTTP2: true, MaxIdleConns: 100, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 30 * time.Second, ExpectContinueTimeout: time.Second, DisableCompression: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}}
+}
+
+func (h *Handler) cacheKey(m filemap.Model, r *http.Request) string {
+	return fmt.Sprintf("%d|%s|%s|%s", m.ID, r.URL.Path, r.URL.RawQuery, r.Header.Get("Accept"))
+}
+
+func (h *Handler) writeCachedImage(w http.ResponseWriter, data []byte) {
+	h.writeImage(w, data)
+	w.Header().Set("X-Relay-Cache", "HIT")
+}
+
+func (h *Handler) writeImage(w http.ResponseWriter, data []byte) {
+	mime := "application/octet-stream"
+	switch bimg.ImageTypeName(bimg.DetermineImageType(data)) {
+	case "jpeg": mime = "image/jpeg"
+	case "png": mime = "image/png"
+	case "webp": mime = "image/webp"
+	case "avif": mime = "image/avif"
+	}
+	w.Header().Set("Content-Type", mime)
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	w.Header().Set("Vary", "Accept")
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	_, _ = w.Write(data)
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -91,6 +121,8 @@ func (h *Handler) serveLocal(w http.ResponseWriter, r *http.Request, m filemap.M
 		return
 	}
 	if m.ImageEnabled && r.Method == http.MethodGet && hasTransform(r.URL) {
+		key := h.cacheKey(m, r)
+		if h.cache != nil { if cached, ok := h.cache.Get(key); ok { h.writeCachedImage(w, cached); return } }
 		if info.Size() > 32<<20 {
 			http.Error(w, "image size limit exceeded", http.StatusRequestEntityTooLarge)
 			return
@@ -100,13 +132,18 @@ func (h *Handler) serveLocal(w http.ResponseWriter, r *http.Request, m filemap.M
 			http.Error(w, "read failed", http.StatusInternalServerError)
 			return
 		}
-		h.transform(w, r, data)
+		h.transform(w, r, data, key)
 		return
 	}
 	http.ServeFile(w, r, abs)
 }
 
 func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, m filemap.Model, rel string) {
+	cacheKey := ""
+	if m.ImageEnabled && r.Method == http.MethodGet && hasTransform(r.URL) {
+		cacheKey = h.cacheKey(m, r)
+		if h.cache != nil { if cached, ok := h.cache.Get(cacheKey); ok { h.writeCachedImage(w, cached); return } }
+	}
 	base, err := url.Parse(m.BackendURL)
 	if err != nil {
 		http.Error(w, "invalid backend", http.StatusInternalServerError)
@@ -144,7 +181,7 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, m filemap.Mo
 			http.Error(w, "image size limit exceeded", http.StatusRequestEntityTooLarge)
 			return
 		}
-		h.transform(w, r, data)
+		h.transform(w, r, data, cacheKey)
 		return
 	}
 	for _, key := range []string{"Content-Type", "Content-Length", "Content-Encoding", "Content-Disposition", "Cache-Control", "ETag", "Last-Modified", "Accept-Ranges", "Content-Range"} {
@@ -162,7 +199,7 @@ func hasTransform(u *url.URL) bool {
 	return u.Query().Has("w") || u.Query().Has("h") || u.Query().Has("format") || u.Query().Has("q")
 }
 
-func (h *Handler) transform(w http.ResponseWriter, r *http.Request, data []byte) {
+func (h *Handler) transform(w http.ResponseWriter, r *http.Request, data []byte, cacheKey string) {
 	if len(data) == 0 || len(data) > 32<<20 {
 		http.Error(w, "image size limit exceeded", http.StatusRequestEntityTooLarge)
 		return
@@ -204,20 +241,7 @@ func (h *Handler) transform(w http.ResponseWriter, r *http.Request, data []byte)
 		http.Error(w, "image processing failed", http.StatusUnprocessableEntity)
 		return
 	}
-	mime := "application/octet-stream"
-	switch bimg.ImageTypeName(bimg.DetermineImageType(out)) {
-	case "jpeg":
-		mime = "image/jpeg"
-	case "png":
-		mime = "image/png"
-	case "webp":
-		mime = "image/webp"
-	case "avif":
-		mime = "image/avif"
-	}
-	w.Header().Set("Content-Type", mime)
-	w.Header().Set("Cache-Control", "public, max-age=86400")
-	w.Header().Set("Vary", "Accept")
-	w.Header().Set("Content-Length", strconv.Itoa(len(out)))
-	_, _ = w.Write(out)
+	if h.cache != nil && cacheKey != "" { _ = h.cache.Set(cacheKey, out) }
+	h.writeImage(w, out)
+	w.Header().Set("X-Relay-Cache", "MISS")
 }
