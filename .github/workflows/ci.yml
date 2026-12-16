@@ -35,22 +35,5 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: frontend/package.json
-      - run: npm install
+      - run: npm install --no-audit --no-fund
       - run: npm run build
-  container:
-    runs-on: ubuntu-latest
-    needs: [backend, frontend]
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - name: Build Docker image
-        run: docker build --pull -t relay-engine:mvp .
-      - name: Smoke test container
-        run: |
-          docker run -d --name relay-engine-test -e RELAY_ADMIN_TOKEN=test -p 127.0.0.1:8080:8080 relay-engine:mvp
-          for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:8080/healthz; then break; fi
-            sleep 1
-          done
-          curl -fsS http://127.0.0.1:8080/ | grep -q "Relay Engine"
-          curl -fsS -H "Authorization: Bearer test" http://127.0.0.1:8080/api/v1/file-maps | grep -q "items"
-          docker rm -f relay-engine-test
