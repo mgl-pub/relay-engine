@@ -37,11 +37,10 @@ func (h *Handler) cacheKey(m filemap.Model, r *http.Request) string {
 }
 
 func (h *Handler) writeCachedImage(w http.ResponseWriter, data []byte) {
-	h.writeImage(w, data)
-	w.Header().Set("X-Relay-Cache", "HIT")
+	h.writeImage(w, data, "HIT")
 }
 
-func (h *Handler) writeImage(w http.ResponseWriter, data []byte) {
+func (h *Handler) writeImage(w http.ResponseWriter, data []byte, cacheStatus string) {
 	mime := "application/octet-stream"
 	switch bimg.ImageTypeName(bimg.DetermineImageType(data)) {
 	case "jpeg": mime = "image/jpeg"
@@ -53,6 +52,7 @@ func (h *Handler) writeImage(w http.ResponseWriter, data []byte) {
 	w.Header().Set("Cache-Control", "public, max-age=3600")
 	w.Header().Set("Vary", "Accept")
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	if cacheStatus != "" { w.Header().Set("X-Relay-Cache", cacheStatus) }
 	_, _ = w.Write(data)
 }
 
@@ -70,8 +70,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	rel := strings.TrimPrefix(r.URL.Path, m.PathPrefix)
-	rel = strings.TrimPrefix(rel, "/")
+	rel := ""
+	if r.URL.Path != strings.TrimSuffix(m.PathPrefix, "/") {
+		rel = strings.TrimPrefix(r.URL.Path, m.PathPrefix)
+		rel = strings.TrimPrefix(rel, "/")
+	}
 	for _, part := range strings.Split(rel, "/") {
 		if part == ".." || part == "." {
 			http.Error(w, "invalid path", http.StatusBadRequest)
@@ -242,6 +245,5 @@ func (h *Handler) transform(w http.ResponseWriter, r *http.Request, data []byte,
 		return
 	}
 	if h.cache != nil && cacheKey != "" { _ = h.cache.Set(cacheKey, out) }
-	h.writeImage(w, out)
-	w.Header().Set("X-Relay-Cache", "MISS")
+	h.writeImage(w, out, "MISS")
 }
