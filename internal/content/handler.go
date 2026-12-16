@@ -35,7 +35,7 @@ func NewHandler(s *config.Snapshot) *Handler {
 
 func (h *Handler) cacheKey(m filemap.Model, r *http.Request) string {
 	authHash := sha256.Sum256([]byte(r.Header.Get("Authorization")))
-	return fmt.Sprintf("%d|%s|%s|%s|%x", m.ID, r.BackendURL, r.LocalRoot, r.URL.Path+"?"+r.URL.RawQuery+"|"+r.Header.Get("Accept"), authHash)
+	return fmt.Sprintf("%d|%s|%s|%s|%x", m.ID, m.BackendURL, m.LocalRoot, r.URL.Path+"?"+r.URL.RawQuery+"|"+r.Header.Get("Accept"), authHash)
 }
 
 func (h *Handler) writeCachedImage(w http.ResponseWriter, data []byte) {
