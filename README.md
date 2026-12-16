@@ -62,6 +62,7 @@ A File Map such as `/images/` maps to an HTTP backend or a local directory. Imag
 ## Development
 
 ```bash
+go mod tidy
 go test ./...
 cd frontend && npm install && npm run build
 ```
