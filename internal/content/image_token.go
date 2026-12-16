@@ -131,7 +131,7 @@ func negotiateImageType(accept string, fallback bimg.ImageType) bimg.ImageType {
 }
 
 // SignImageToken creates an authenticated, opaque token for a File Map.
-func SignImageToken(mapID uint, secret string, payload imageTokenPayload) (string, error) {
+func signImageToken(mapID uint, secret string, payload imageTokenPayload) (string, error) {
 	if payload.Expires == 0 { return "", errors.New("expiry is required") }
 	aead, err := imageTokenAEAD(secret)
 	if err != nil { return "", err }
