@@ -23,7 +23,7 @@ func(s *Store)Delete(id uint)error{return s.db.Delete(&Model{},id).Error}
 func fromInput(in Input,old Model)(Model,error){
 	m:=old;m.Name=strings.TrimSpace(in.Name);p:=strings.TrimSpace(in.PathPrefix);if p==""||p=="/"{m.PathPrefix="/"}else{m.PathPrefix="/"+strings.Trim(p,"/")+"/"}
 	m.SourceType=strings.ToLower(strings.TrimSpace(in.SourceType));m.BackendURL=strings.TrimSpace(in.BackendURL);m.LocalRoot=strings.TrimSpace(in.LocalRoot)
-	m.AuthMode=strings.ToLower(strings.TrimSpace(in.AuthMode));m.JWTIssuer=strings.TrimSpace(in.JWTIssuer);m.JWTAudience=strings.TrimSpace(in.JWTAudience)
+	m.AuthMode=strings.ToLower(strings.TrimSpace(in.AuthMode));m.TokenSource=strings.ToLower(strings.TrimSpace(in.TokenSource));m.TokenHeader=strings.TrimSpace(in.TokenHeader);m.TokenCookie=strings.TrimSpace(in.TokenCookie);m.JWTIssuer=strings.TrimSpace(in.JWTIssuer);m.JWTAudience=strings.TrimSpace(in.JWTAudience)
 	m.RemoteAuthURL=strings.TrimSpace(in.RemoteAuthURL);m.ImageEnabled=in.ImageEnabled
 	if in.Enabled!=nil{m.Enabled=*in.Enabled}else if old.ID==0{m.Enabled=true}
 	if m.Name==""{return m,errors.New("name is required")}
@@ -33,11 +33,29 @@ func fromInput(in Input,old Model)(Model,error){
 	case "local":if m.LocalRoot==""||!path.IsAbs(m.LocalRoot){return m,errors.New("local_root must be an absolute path")};m.BackendURL=""
 	default:return m,errors.New("source_type must be http or local")
 	}
+	if m.TokenSource == "" { m.TokenSource = "bearer" }
 	switch m.AuthMode{
-	case "","none":m.AuthMode="none";m.JWTSecret=""
-	case "jwt":if in.JWTSecret!=""{m.JWTSecret=in.JWTSecret}else if old.JWTSecret==""{return m,errors.New("jwt_secret is required for jwt authentication")}
-	case "remote":m.JWTSecret="";u,e:=url.Parse(m.RemoteAuthURL);if e!=nil||(u.Scheme!="http"&&u.Scheme!="https")||u.Host==""{return m,errors.New("remote_auth_url must be an absolute http or https URL")}
+	case "","none":m.AuthMode="none";m.JWTSecret="";m.TokenSource="bearer";m.TokenHeader="";m.TokenCookie=""
+	case "jwt":if err:=validateTokenSource(&m);err!=nil{return m,err};if in.JWTSecret!=""{m.JWTSecret=in.JWTSecret}else if old.JWTSecret==""{return m,errors.New("jwt_secret is required for jwt authentication")}
+	case "remote":if err:=validateTokenSource(&m);err!=nil{return m,err};m.JWTSecret="";u,e:=url.Parse(m.RemoteAuthURL);if e!=nil||(u.Scheme!="http"&&u.Scheme!="https")||u.Host==""{return m,errors.New("remote_auth_url must be an absolute http or https URL")}
 	default:return m,errors.New("auth_mode must be none, jwt, or remote")
 	}
 	return m,nil
+}
+func validateTokenSource(m *Model) error {
+	switch m.TokenSource {
+	case "bearer": m.TokenHeader = ""; m.TokenCookie = ""
+	case "header": if !validHTTPToken(m.TokenHeader) { return errors.New("token_header must be a valid HTTP header name") }; m.TokenCookie = ""
+	case "cookie": if !validHTTPToken(m.TokenCookie) { return errors.New("token_cookie must be a valid cookie name") }; m.TokenHeader = ""
+	default: return errors.New("token_source must be bearer, header, or cookie")
+	}
+	return nil
+}
+func validHTTPToken(value string) bool {
+	if value == "" { return false }
+	for _, c := range value {
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' { continue }
+		return false
+	}
+	return true
 }
