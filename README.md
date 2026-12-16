@@ -2,27 +2,66 @@
 
 A lightweight content resource mapping and processing engine designed to run behind an existing reverse proxy such as Nginx.
 
-Relay Engine is not a general-purpose reverse proxy, web server, or object storage service. It maps selected content paths to existing HTTP backends or local directories, applies optional resource authentication, and processes images.
+Relay Engine is not a general-purpose reverse proxy, web server, or object storage service. Nginx remains responsible for TLS, domains, ordinary file delivery, and general traffic routing. Relay Engine only handles content paths explicitly routed to it.
 
-## MVP scope
+## MVP features
 
-- File Map management API and runtime configuration snapshots
+- File Map management UI and REST API
 - HTTP backend and local-directory content sources
-- Per-map authentication: none, local JWT, or remote validation
-- Image transformation through libvips (via bimg)
-- In-memory runtime configuration; SQLite is used only by the management plane
-- Lightweight Vue 3 management UI
+- Per-map authentication: none, local HMAC JWT, or remote validation
+- Image transformation through system libvips (via bimg)
+- SQLite-backed configuration with atomic in-memory runtime snapshots
+- Docker deployment
 
 ## Architecture
 
 ```text
-Client -> Nginx -> Relay Engine -> Existing HTTP backend / local mounted directory
-                                  -> libvips image processing
-                                  -> optional authentication service
+Client -> Nginx -> Relay Engine -> existing HTTP backend / local mounted directory
+                              -> libvips image processing
+                              -> optional authentication service
 ```
 
-Nginx remains responsible for TLS, domains, and ordinary traffic. Relay Engine only handles paths explicitly routed to it.
+## Quick start
 
-## Status
+Generate an admin token and start the service:
 
-MVP development in progress.
+```bash
+export RELAY_ADMIN_TOKEN="$(openssl rand -hex 32)"
+docker compose up -d --build
+```
+
+Open http://127.0.0.1:8080 and enter the admin token.
+
+The SQLite database is stored in `./data/relay.db`. Mount local content directories read-only into the container before creating local File Maps.
+
+## Content URLs
+
+A File Map such as `/images/` maps to an HTTP backend or a local directory. Image transformations are requested with query parameters:
+
+- `?w=640`
+- `?w=640&h=480`
+- `?w=640&format=webp&q=82`
+- `?format=auto` (negotiates AVIF/WebP from the Accept header)
+
+## Configuration
+
+- `RELAY_LISTEN`: listen address (default `:8080`)
+- `RELAY_DATA_DIR`: persistent data directory (default `./data`)
+- `RELAY_ADMIN_TOKEN`: required bearer token for the management API
+
+## Important MVP limitations
+
+- JWT currently supports HMAC algorithms only (HS256/384/512); asymmetric/JWKS support is planned.
+- Remote authentication expects JSON `{ "authenticated": true, "subject": "..." }` and fails closed.
+- Remote auth and backend URLs are administrator-configured; deploy behind a trusted network boundary and do not expose the management API publicly.
+- Configure Nginx to route only content paths requiring Relay Engine processing to this service.
+- The first MVP focuses on image transformation; video, audio, document processing, distributed cache, and fine-grained authorization are not implemented yet.
+
+## Development
+
+```bash
+go test ./...
+cd frontend && npm install && npm run build
+```
+
+The backend requires system libvips development files to compile bimg.

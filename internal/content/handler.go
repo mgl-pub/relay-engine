@@ -1,0 +1,62 @@
+package content
+
+import (
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/h2non/bimg"
+	"github.com/mgl-pub/relay-engine/internal/config"
+	"github.com/mgl-pub/relay-engine/internal/filemap"
+)
+type Handler struct{snapshot *config.Snapshot;client *http.Client}
+func NewHandler(s *config.Snapshot)*Handler{return &Handler{snapshot:s,client:&http.Client{Timeout:60*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}}}
+func(h *Handler)ServeHTTP(w http.ResponseWriter,r *http.Request){
+	if r.Method!=http.MethodGet&&r.Method!=http.MethodHead{http.Error(w,"method not allowed",405);return}
+	m,ok:=h.snapshot.Match(r.URL.Path);if !ok{http.NotFound(w,r);return}
+	if err:=authorize(m,r,r.URL.Path);err!=nil{http.Error(w,"unauthorized",401);return}
+	rel:=strings.TrimPrefix(r.URL.Path,m.PathPrefix);rel=strings.TrimPrefix(rel,"/")
+	for _,part:=range strings.Split(rel,"/"){if part==".."||part=="."{http.Error(w,"invalid path",400);return}}
+	if strings.Contains(rel,"\\"){http.Error(w,"invalid path",400);return}
+	clean:=path.Clean("/"+rel)
+	switch m.SourceType{case "local":h.serveLocal(w,r,m,clean);case "http":h.serveHTTP(w,r,m,clean);default:http.Error(w,"invalid mapping",500)}
+}
+func(h *Handler)serveLocal(w http.ResponseWriter,r *http.Request,m filemap.Model,rel string){
+	root,err:=filepath.Abs(m.LocalRoot);if err!=nil{http.Error(w,"invalid mapping",500);return}
+	name:=filepath.Join(root,filepath.FromSlash(strings.TrimPrefix(rel,"/")));abs,err:=filepath.Abs(name)
+	if err!=nil||(abs!=root&&!strings.HasPrefix(abs,root+string(os.PathSeparator))){http.Error(w,"invalid path",400);return}
+	info,err:=os.Stat(abs);if err!=nil||!info.Mode().IsRegular(){http.NotFound(w,r);return}
+	if m.ImageEnabled&&r.Method==http.MethodGet&&hasTransform(r.URL){data,err:=os.ReadFile(abs);if err!=nil{http.Error(w,"read failed",500);return};h.transform(w,r,data);return}
+	http.ServeFile(w,r,abs)
+}
+func(h *Handler)serveHTTP(w http.ResponseWriter,r *http.Request,m filemap.Model,rel string){
+	base,err:=url.Parse(m.BackendURL);if err!=nil{http.Error(w,"invalid backend",500);return}
+	base.Path=strings.TrimRight(base.Path,"/")+"/"+strings.TrimLeft(rel,"/")
+	q:=base.Query();for k,vs:=range r.URL.Query(){if k!="w"&&k!="h"&&k!="q"&&k!="format"{for _,v:=range vs{q.Add(k,v)}}};base.RawQuery=q.Encode()
+	req,err:=http.NewRequestWithContext(r.Context(),r.Method,base.String(),nil);if err!=nil{http.Error(w,"invalid backend request",500);return}
+	for _,key:=range []string{"Accept","Range","If-None-Match","If-Modified-Since"}{if v:=r.Header.Get(key);v!=""{req.Header.Set(key,v)}}
+	resp,err:=h.client.Do(req);if err!=nil{http.Error(w,"backend unavailable",502);return};defer resp.Body.Close()
+	if m.ImageEnabled&&resp.StatusCode==200&&r.Method==http.MethodGet&&hasTransform(r.URL){
+		data,err:=io.ReadAll(io.LimitReader(resp.Body,32<<20+1));if err!=nil||len(data)>32<<20{http.Error(w,"image size limit exceeded",413);return};h.transform(w,r,data);return
+	}
+	for _,key:=range []string{"Content-Type","Content-Length","Content-Encoding","Content-Disposition","Cache-Control","ETag","Last-Modified","Accept-Ranges","Content-Range"}{if v:=resp.Header.Get(key);v!=""{w.Header().Set(key,v)}}
+	w.WriteHeader(resp.StatusCode);if r.Method!=http.MethodHead{_,_=io.Copy(w,resp.Body)}
+}
+func hasTransform(u *url.URL)bool{return u.Query().Has("w")||u.Query().Has("h")||u.Query().Has("format")||u.Query().Has("q")}
+func(h *Handler)transform(w http.ResponseWriter,r *http.Request,data []byte){
+	if len(data)==0||len(data)>32<<20{http.Error(w,"image size limit exceeded",413);return}
+	q:=r.URL.Query();width,_:=strconv.Atoi(q.Get("w"));height,_:=strconv.Atoi(q.Get("h"));quality,_:=strconv.Atoi(q.Get("q"))
+	if width<0||width>4096||height<0||height>4096||quality<0||quality>100{http.Error(w,"invalid image parameters",400);return}
+	opts:=bimg.Options{Width:width,Height:height,Quality:quality};format:=strings.ToLower(q.Get("format"))
+	switch format{case "webp":opts.Type=bimg.WEBP;case "avif":opts.Type=bimg.AVIF;case "jpeg","jpg":opts.Type=bimg.JPEG;case "png":opts.Type=bimg.PNG;case "","auto":if strings.Contains(r.Header.Get("Accept"),"image/avif"){opts.Type=bimg.AVIF}else if strings.Contains(r.Header.Get("Accept"),"image/webp"){opts.Type=bimg.WEBP};default:http.Error(w,"unsupported image format",400);return}
+	out,err:=bimg.NewImage(data).Process(opts);if err!=nil{http.Error(w,"image processing failed",422);return}
+	mime:=bimg.MimeType(out);if mime==""{mime="application/octet-stream"}
+	w.Header().Set("Content-Type",mime);w.Header().Set("Cache-Control","public, max-age=86400");w.Header().Set("Vary","Accept");w.Header().Set("Content-Length",strconv.Itoa(len(out)))
+	_,_=w.Write(out)
+}

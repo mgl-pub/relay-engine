@@ -1,0 +1,16 @@
+services:
+  relay-engine:
+    build: .
+    image: ghcr.io/mgl-pub/relay-engine:latest
+    container_name: relay-engine
+    restart: unless-stopped
+    environment:
+      RELAY_LISTEN: ":8080"
+      RELAY_DATA_DIR: /data
+      RELAY_ADMIN_TOKEN: ${RELAY_ADMIN_TOKEN:?Set RELAY_ADMIN_TOKEN in your environment}
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./data:/data
+      # Mount host content directories read-only for local File Maps:
+      # - /srv/assets:/data/assets:ro
