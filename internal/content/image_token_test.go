@@ -79,3 +79,21 @@ func TestNegotiateImageTypeHonorsQualityWeights(t *testing.T) {
 		t.Fatalf("got %v, want avif", got)
 	}
 }
+
+func TestEstimateOutputSizeCapsSingleAxisResize(t *testing.T) {
+	w, h := estimateOutputSize(40000, 1000, 0, 4096, "inside")
+	if w <= 4096 || h != 4096 {
+		t.Fatalf("expected an oversized estimated output, got %dx%d", w, h)
+	}
+	if int64(w)*int64(h) <= 16_000_000 {
+		t.Fatalf("expected output pixel limit to be exceeded, got %dx%d", w, h)
+	}
+	w, h = estimateOutputSize(4000, 3000, 800, 0, "inside")
+	if w != 800 || h != 600 {
+		t.Fatalf("unexpected aspect-preserving output: %dx%d", w, h)
+	}
+	w, h = estimateOutputSize(4000, 3000, 800, 800, "contain")
+	if w != 800 || h != 800 {
+		t.Fatalf("contain should use the target canvas: %dx%d", w, h)
+	}
+}
