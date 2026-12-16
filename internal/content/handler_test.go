@@ -15,7 +15,7 @@ func TestCacheKeySeparatesAuthorizationTokens(t *testing.T) {
 	r2 := httptest.NewRequest("GET", "/images/a.jpg?w=320", nil)
 	r1.Header.Set("Authorization", "Bearer user-one")
 	r2.Header.Set("Authorization", "Bearer user-two")
-	if h.cacheKey(m, r1) == h.cacheKey(m, r2) {
+	if h.cacheKey(m, r1, imageParams{}) == h.cacheKey(m, r2, imageParams{}) {
 		t.Fatal("different authorization tokens must not share a cache key")
 	}
 }
