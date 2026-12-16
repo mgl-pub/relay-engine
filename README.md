@@ -50,13 +50,22 @@ The encrypted payload is JSON with optional fields `w` (width), `h` (height), `q
 Example Go token creation (run only in your application backend):
 
 ```go
+payload := struct {
+    Width int `json:"w,omitempty"`
+    Height int `json:"h,omitempty"`
+    Quality int `json:"q,omitempty"`
+    Format string `json:"f,omitempty"`
+    Fit string `json:"fit,omitempty"`
+    Position string `json:"p,omitempty"`
+    Expires int64 `json:"e"`
+}{400, 400, 82, "webp", "cover", "smart", time.Now().Add(5*time.Minute).Unix()}
+raw, _ := json.Marshal(payload)
 key := sha256.Sum256([]byte(imageSigningSecret))
 block, _ := aes.NewCipher(key[:])
 aead, _ := cipher.NewGCM(block)
 nonce := make([]byte, aead.NonceSize())
 _, _ = rand.Read(nonce)
-payload := []byte(`{"w":400,"h":400,"q":82,"f":"webp","fit":"cover","p":"smart","e":1790000000}`)
-sealed := aead.Seal(nonce, nonce, payload, []byte(strconv.FormatUint(uint64(fileMapID), 10)))
+sealed := aead.Seal(nonce, nonce, raw, []byte(strconv.FormatUint(uint64(fileMapID), 10)))
 token := base64.RawURLEncoding.EncodeToString(sealed)
 imageURL := baseURL + "/images/avatar.jpg?t=" + token
 ```
