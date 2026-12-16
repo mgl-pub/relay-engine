@@ -134,48 +134,50 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) serveLocal(w http.ResponseWriter, r *http.Request, m filemap.Model, rel string) {
-	root, err := filepath.EvalSymlinks(m.LocalRoot)
+	root, err := os.OpenRoot(m.LocalRoot)
 	if err != nil {
 		http.Error(w, "content root unavailable", http.StatusInternalServerError)
 		return
 	}
-	root, err = filepath.Abs(root)
-	if err != nil {
-		http.Error(w, "invalid mapping", http.StatusInternalServerError)
-		return
+	defer root.Close()
+
+	relative := strings.TrimPrefix(rel, "/")
+	if relative == "" {
+		relative = "."
 	}
-	name := filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(rel, "/")))
-	abs, err := filepath.EvalSymlinks(name)
+	file, err := root.Open(filepath.FromSlash(relative))
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
-	abs, err = filepath.Abs(abs)
-	if err != nil || (abs != root && !strings.HasPrefix(abs, root+string(os.PathSeparator))) {
-		http.Error(w, "invalid path", http.StatusBadRequest)
-		return
-	}
-	info, err := os.Stat(abs)
+	defer file.Close()
+
+	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() {
 		http.NotFound(w, r)
 		return
 	}
 	if m.ImageEnabled && r.Method == http.MethodGet && hasTransform(r.URL) {
 		key := h.cacheKey(m, r)
-		if h.cache != nil { if cached, ok := h.cache.Get(key); ok { h.writeCachedImage(w, cached, m); return } }
+		if h.cache != nil {
+			if cached, ok := h.cache.Get(key); ok {
+				h.writeCachedImage(w, cached, m)
+				return
+			}
+		}
 		if info.Size() > 32<<20 {
 			http.Error(w, "image size limit exceeded", http.StatusRequestEntityTooLarge)
 			return
 		}
-		data, err := os.ReadFile(abs)
-		if err != nil {
-			http.Error(w, "read failed", http.StatusInternalServerError)
+		data, err := io.ReadAll(io.LimitReader(file, (32<<20)+1))
+		if err != nil || len(data) > 32<<20 {
+			http.Error(w, "image size limit exceeded", http.StatusRequestEntityTooLarge)
 			return
 		}
 		h.transform(w, r, data, key, m)
 		return
 	}
-	http.ServeFile(w, r, abs)
+	http.ServeContent(w, r, filepath.Base(relative), info.ModTime(), file)
 }
 
 func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, m filemap.Model, rel string) {
