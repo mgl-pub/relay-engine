@@ -36,7 +36,7 @@ func fromInput(in Input,old Model)(Model,error){
 	switch m.AuthMode{
 	case "","none":m.AuthMode="none";m.JWTSecret=""
 	case "jwt":if in.JWTSecret!=""{m.JWTSecret=in.JWTSecret}else if old.JWTSecret==""{return m,errors.New("jwt_secret is required for jwt authentication")}
-	case "remote":u,e:=url.Parse(m.RemoteAuthURL);if e!=nil||(u.Scheme!="http"&&u.Scheme!="https")||u.Host==""{return m,errors.New("remote_auth_url must be an absolute http or https URL")}
+	case "remote":m.JWTSecret="";u,e:=url.Parse(m.RemoteAuthURL);if e!=nil||(u.Scheme!="http"&&u.Scheme!="https")||u.Host==""{return m,errors.New("remote_auth_url must be an absolute http or https URL")}
 	default:return m,errors.New("auth_mode must be none, jwt, or remote")
 	}
 	return m,nil
