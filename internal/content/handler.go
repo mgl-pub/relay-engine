@@ -118,13 +118,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		rel = strings.TrimPrefix(r.URL.Path, m.PathPrefix)
 		rel = strings.TrimPrefix(rel, "/")
 	}
-	for _, part := range strings.Split(rel, "/") {
-		if part == ".." || part == "." {
-			http.Error(w, "invalid path", http.StatusBadRequest)
-			return
-		}
-	}
-	if strings.Contains(rel, "\\") {
+	if err := validateResourcePath(rel); err != nil {
 		http.Error(w, "invalid path", http.StatusBadRequest)
 		return
 	}
@@ -346,4 +340,21 @@ func (h *Handler) transform(w http.ResponseWriter, r *http.Request, data []byte,
 	}
 	if h.cache != nil && cacheKey != "" { _ = h.cache.Set(cacheKey, out) }
 	h.writeImage(w, out, "MISS", m.AuthMode != "" && m.AuthMode != "none", authVary(m))
+}
+
+func validateResourcePath(rel string) error {
+	if strings.ContainsAny(rel, "\\\\%") {
+		return fmt.Errorf("resource path contains an unsafe character")
+	}
+	for _, part := range strings.Split(rel, "/") {
+		if part == "." || part == ".." {
+			return fmt.Errorf("resource path contains a traversal segment")
+		}
+		for _, r := range part {
+			if r < 0x20 || r == 0x7f {
+				return fmt.Errorf("resource path contains a control character")
+			}
+		}
+	}
+	return nil
 }
