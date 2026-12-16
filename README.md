@@ -46,7 +46,7 @@ A File Map such as `/images/` maps to an HTTP backend or a local directory. Its 
 Optional transformations use one opaque encrypted token:
 - `?t=<opaque-base64url-token>`
 
-The encrypted payload is JSON with optional fields `w` (width), `h` (height), `q` (quality), `f` (format), `fit`, `p` (crop position), and required `e` (Unix expiry). Tokens use AES-256-GCM with a key derived from the File Map's image signing secret and the File Map ID as authenticated associated data. They are opaque, bound to one File Map, expire within 30 days, and cannot be modified without detection. Keep the signing secret on your application server; never ship it to browsers. Raw `w`, `h`, `q`, `format`, `fit`, and `position` query parameters are rejected.
+The encrypted payload is JSON with optional fields `w` (width), `h` (height), `q` (quality), `f` (format), `fit`, `p` (crop position), and required `e` (Unix expiry). Tokens use AES-256-GCM with a key derived from the File Map's image signing secret and the File Map ID as authenticated associated data. They are opaque, bound to one File Map, expire within 30 days, and cannot be modified without detection. Keep the encryption secret on your application server; never ship it to browsers. Generate one with `openssl rand -hex 32` and use the same secret in the File Map and your application backend. Raw `w`, `h`, `q`, `format`, `fit`, and `position` query parameters are rejected.
 
 Example Go token creation (run only in your application backend):
 
@@ -73,7 +73,7 @@ imageURL := baseURL + "/images/avatar.jpg?t=" + token
 
 The expiry must be a Unix timestamp in the future and no more than 30 days away.
 
-Allowed values: `f=original|auto|webp|avif|jpeg|png`; `fit=inside|contain|cover|fill|outside`; `p=center|top|right|bottom|left|smart`. Width and height are limited to 4096 pixels each, total output to 16 megapixels, and source images to 40 megapixels / 32 MiB. EXIF/GPS metadata stripping is enabled by default and can be configured per File Map.
+Allowed values: `f=original|auto|webp|avif|jpeg|png`; `fit=inside|contain|cover|fill|outside`; `p=center|top|right|bottom|left|smart`. Width and height are limited to 4096 pixels each, total output to 16 megapixels, and source images to 40 megapixels / 32 MiB. EXIF/GPS metadata stripping is enabled by default for transformed outputs and can be configured per File Map.
 
 ## Configuration
 
