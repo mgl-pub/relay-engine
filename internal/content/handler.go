@@ -1,0 +1,269 @@
+package content
+
+import (
+	"io"
+	"fmt"
+	"crypto/sha256"
+	"net/http"
+	"net"
+	"net/url"
+	"os"
+	"path"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/h2non/bimg"
+	"github.com/mgl-pub/relay-engine/internal/cache"
+	"github.com/mgl-pub/relay-engine/internal/config"
+	"github.com/mgl-pub/relay-engine/internal/filemap"
+)
+
+type Handler struct {
+	snapshot *config.Snapshot
+	client   *http.Client
+	cache    *cache.Disk
+}
+
+func NewHandler(s *config.Snapshot) *Handler {
+	cacheDir := os.Getenv("RELAY_CACHE_DIR")
+	if cacheDir == "" {
+		cacheDir = "./data/cache"
+	}
+	diskCache, _ := cache.NewDisk(cacheDir, time.Hour)
+	transport := &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
+		DialContext: (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		ForceAttemptHTTP2: true,
+		MaxIdleConns: 100,
+		IdleConnTimeout: 90 * time.Second,
+		TLSHandshakeTimeout: 10 * time.Second,
+		ResponseHeaderTimeout: 30 * time.Second,
+		ExpectContinueTimeout: time.Second,
+		DisableCompression: true,
+	}
+	client := &http.Client{
+		Transport: transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	return &Handler{snapshot: s, client: client, cache: diskCache}
+}
+
+func (h *Handler) cacheKey(m filemap.Model, r *http.Request) string {
+	authHash := sha256.Sum256([]byte(r.Header.Get("Authorization")))
+	return fmt.Sprintf("%d|%s|%s|%s|%x", m.ID, m.BackendURL, m.LocalRoot, r.URL.Path+"?"+r.URL.RawQuery+"|"+r.Header.Get("Accept"), authHash)
+}
+
+func (h *Handler) writeCachedImage(w http.ResponseWriter, data []byte, m filemap.Model) {
+	h.writeImage(w, data, "HIT", m.AuthMode != "" && m.AuthMode != "none")
+}
+
+func (h *Handler) writeImage(w http.ResponseWriter, data []byte, cacheStatus string, private bool) {
+	mime := "application/octet-stream"
+	switch bimg.ImageTypeName(bimg.DetermineImageType(data)) {
+	case "jpeg": mime = "image/jpeg"
+	case "png": mime = "image/png"
+	case "webp": mime = "image/webp"
+	case "avif": mime = "image/avif"
+	}
+	w.Header().Set("Content-Type", mime)
+	if private { w.Header().Set("Cache-Control", "private, max-age=3600"); w.Header().Set("Vary", "Accept, Authorization") } else { w.Header().Set("Cache-Control", "public, max-age=3600"); w.Header().Set("Vary", "Accept") }
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	if cacheStatus != "" { w.Header().Set("X-Relay-Cache", cacheStatus) }
+	_, _ = w.Write(data)
+}
+
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	m, ok := h.snapshot.Match(r.URL.Path)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	if err := authorize(m, r, r.URL.Path); err != nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	rel := ""
+	if r.URL.Path != strings.TrimSuffix(m.PathPrefix, "/") {
+		rel = strings.TrimPrefix(r.URL.Path, m.PathPrefix)
+		rel = strings.TrimPrefix(rel, "/")
+	}
+	for _, part := range strings.Split(rel, "/") {
+		if part == ".." || part == "." {
+			http.Error(w, "invalid path", http.StatusBadRequest)
+			return
+		}
+	}
+	if strings.Contains(rel, "\\") {
+		http.Error(w, "invalid path", http.StatusBadRequest)
+		return
+	}
+	clean := path.Clean("/" + rel)
+	switch m.SourceType {
+	case "local":
+		h.serveLocal(w, r, m, clean)
+	case "http":
+		h.serveHTTP(w, r, m, clean)
+	default:
+		http.Error(w, "invalid mapping", http.StatusInternalServerError)
+	}
+}
+
+func (h *Handler) serveLocal(w http.ResponseWriter, r *http.Request, m filemap.Model, rel string) {
+	root, err := filepath.EvalSymlinks(m.LocalRoot)
+	if err != nil {
+		http.Error(w, "content root unavailable", http.StatusInternalServerError)
+		return
+	}
+	root, err = filepath.Abs(root)
+	if err != nil {
+		http.Error(w, "invalid mapping", http.StatusInternalServerError)
+		return
+	}
+	name := filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(rel, "/")))
+	abs, err := filepath.EvalSymlinks(name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	abs, err = filepath.Abs(abs)
+	if err != nil || (abs != root && !strings.HasPrefix(abs, root+string(os.PathSeparator))) {
+		http.Error(w, "invalid path", http.StatusBadRequest)
+		return
+	}
+	info, err := os.Stat(abs)
+	if err != nil || !info.Mode().IsRegular() {
+		http.NotFound(w, r)
+		return
+	}
+	if m.ImageEnabled && r.Method == http.MethodGet && hasTransform(r.URL) {
+		key := h.cacheKey(m, r)
+		if h.cache != nil { if cached, ok := h.cache.Get(key); ok { h.writeCachedImage(w, cached, m); return } }
+		if info.Size() > 32<<20 {
+			http.Error(w, "image size limit exceeded", http.StatusRequestEntityTooLarge)
+			return
+		}
+		data, err := os.ReadFile(abs)
+		if err != nil {
+			http.Error(w, "read failed", http.StatusInternalServerError)
+			return
+		}
+		h.transform(w, r, data, key, m)
+		return
+	}
+	http.ServeFile(w, r, abs)
+}
+
+func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, m filemap.Model, rel string) {
+	cacheKey := ""
+	if m.ImageEnabled && r.Method == http.MethodGet && hasTransform(r.URL) {
+		cacheKey = h.cacheKey(m, r)
+		if h.cache != nil { if cached, ok := h.cache.Get(cacheKey); ok { h.writeCachedImage(w, cached, m); return } }
+	}
+	base, err := url.Parse(m.BackendURL)
+	if err != nil {
+		http.Error(w, "invalid backend", http.StatusInternalServerError)
+		return
+	}
+	base.Path = strings.TrimRight(base.Path, "/") + "/" + strings.TrimLeft(rel, "/")
+	q := base.Query()
+	for k, vs := range r.URL.Query() {
+		if k != "w" && k != "h" && k != "q" && k != "format" {
+			for _, v := range vs {
+				q.Add(k, v)
+			}
+		}
+	}
+	base.RawQuery = q.Encode()
+	req, err := http.NewRequestWithContext(r.Context(), r.Method, base.String(), nil)
+	if err != nil {
+		http.Error(w, "invalid backend request", http.StatusInternalServerError)
+		return
+	}
+	for _, key := range []string{"Accept", "Accept-Encoding", "Range", "If-None-Match", "If-Modified-Since", "If-Range", "If-Match", "If-Unmodified-Since"} {
+		if v := r.Header.Get(key); v != "" {
+			req.Header.Set(key, v)
+		}
+	}
+	resp, err := h.client.Do(req)
+	if err != nil {
+		http.Error(w, "backend unavailable", http.StatusBadGateway)
+		return
+	}
+	defer resp.Body.Close()
+	if m.ImageEnabled && resp.StatusCode == http.StatusOK && r.Method == http.MethodGet && hasTransform(r.URL) {
+		data, err := io.ReadAll(io.LimitReader(resp.Body, (32<<20)+1))
+		if err != nil || len(data) > 32<<20 {
+			http.Error(w, "image size limit exceeded", http.StatusRequestEntityTooLarge)
+			return
+		}
+		h.transform(w, r, data, cacheKey, m)
+		return
+	}
+	for _, key := range []string{"Content-Type", "Content-Length", "Content-Encoding", "Content-Disposition", "Cache-Control", "ETag", "Last-Modified", "Accept-Ranges", "Content-Range"} {
+		if v := resp.Header.Get(key); v != "" {
+			w.Header().Set(key, v)
+		}
+	}
+	w.WriteHeader(resp.StatusCode)
+	if r.Method != http.MethodHead {
+		_, _ = io.Copy(w, resp.Body)
+	}
+}
+
+func hasTransform(u *url.URL) bool {
+	return u.Query().Has("w") || u.Query().Has("h") || u.Query().Has("format") || u.Query().Has("q")
+}
+
+func (h *Handler) transform(w http.ResponseWriter, r *http.Request, data []byte, cacheKey string, m filemap.Model) {
+	if len(data) == 0 || len(data) > 32<<20 {
+		http.Error(w, "image size limit exceeded", http.StatusRequestEntityTooLarge)
+		return
+	}
+	q := r.URL.Query()
+	width, _ := strconv.Atoi(q.Get("w"))
+	height, _ := strconv.Atoi(q.Get("h"))
+	quality, _ := strconv.Atoi(q.Get("q"))
+	if width < 0 || width > 4096 || height < 0 || height > 4096 || quality < 0 || quality > 100 {
+		http.Error(w, "invalid image parameters", http.StatusBadRequest)
+		return
+	}
+	if quality == 0 {
+		quality = 82
+	}
+	opts := bimg.Options{Width: width, Height: height, Quality: quality}
+	format := strings.ToLower(q.Get("format"))
+	switch format {
+	case "webp":
+		opts.Type = bimg.WEBP
+	case "avif":
+		opts.Type = bimg.AVIF
+	case "jpeg", "jpg":
+		opts.Type = bimg.JPEG
+	case "png":
+		opts.Type = bimg.PNG
+	case "", "auto":
+		if strings.Contains(r.Header.Get("Accept"), "image/avif") {
+			opts.Type = bimg.AVIF
+		} else if strings.Contains(r.Header.Get("Accept"), "image/webp") {
+			opts.Type = bimg.WEBP
+		}
+	default:
+		http.Error(w, "unsupported image format", http.StatusBadRequest)
+		return
+	}
+	out, err := bimg.NewImage(data).Process(opts)
+	if err != nil {
+		http.Error(w, "image processing failed", http.StatusUnprocessableEntity)
+		return
+	}
+	if h.cache != nil && cacheKey != "" { _ = h.cache.Set(cacheKey, out) }
+	h.writeImage(w, out, "MISS", m.AuthMode != "" && m.AuthMode != "none")
+}
