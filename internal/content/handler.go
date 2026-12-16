@@ -54,7 +54,7 @@ func NewHandler(s *config.Snapshot) *Handler {
 
 func (h *Handler) cacheKey(m filemap.Model, r *http.Request) string {
 	authHash := sha256.Sum256([]byte(cacheCredential(m, r)))
-	return fmt.Sprintf("%d|%s|%s|%s|%s|%d|%x", m.ID, m.BackendURL, m.LocalRoot, m.ImageFormat, r.URL.Path+"?"+r.URL.RawQuery+"|"+r.Header.Get("Accept"), m.ImageQuality, authHash)
+	return fmt.Sprintf("%d|%s|%s|%s|%s|%d|%t|%x", m.ID, m.BackendURL, m.LocalRoot, m.ImageFormat, r.URL.Path+"?"+r.URL.RawQuery+"|"+r.Header.Get("Accept"), m.ImageQuality, m.ImageStripMetadata, authHash)
 }
 
 func cacheCredential(m filemap.Model, r *http.Request) string {
