@@ -33,7 +33,7 @@ docker compose up -d --build
 
 Open http://127.0.0.1:8080 and enter the admin token.
 
-The SQLite database is stored in `./data/relay.db`; transformed image cache is stored in `./cache`. Mount local content directories read-only into the container before creating local File Maps.
+The SQLite database and derived image cache use persistent Docker volumes (`relay-data` and `relay-cache`). Mount local content directories read-only into the container before creating local File Maps.
 
 ## Content URLs
 
