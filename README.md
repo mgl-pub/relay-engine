@@ -73,7 +73,7 @@ imageURL := baseURL + "/images/avatar.jpg?t=" + token
 
 The expiry must be a Unix timestamp in the future and no more than 30 days away.
 
-Allowed values: `f=original|auto|webp|avif|jpeg|png`; `fit=inside|contain|cover|fill|outside`; `p=center|top|right|bottom|left|smart`. Width and height are limited to 4096 pixels each, total output to 16 megapixels, and source images to 40 megapixels / 32 MiB. EXIF/GPS metadata stripping is enabled by default for transformed outputs and can be configured per File Map.
+Allowed values: `f=original|auto|webp|avif|jpeg|png`; `fit=inside|contain|cover|fill|outside`; `p=center|top|right|bottom|left|smart`. Requested resize dimensions are limited to 4096 pixels per side and 16 megapixels total. Source and processed images are limited to 8192 pixels per side, 40 megapixels, and 32 MiB. EXIF/GPS metadata stripping is enabled by default for transformed outputs and can be configured per File Map.
 
 ## Configuration
 
