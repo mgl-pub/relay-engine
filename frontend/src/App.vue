@@ -69,7 +69,10 @@ onMounted(()=>{if(token.value)load()})
       <template v-if="form.auth_mode==='jwt'"><el-form-item label="HMAC 密钥"><el-input v-model="form.jwt_secret" type="password" show-password :placeholder="editing?'留空则保留现有密钥':'JWT signing secret'"/></el-form-item><el-form-item label="Issuer（可选）"><el-input v-model="form.jwt_issuer"/></el-form-item><el-form-item label="Audience（可选）"><el-input v-model="form.jwt_audience"/></el-form-item></template>
       <el-form-item v-if="form.auth_mode==='remote'" label="认证服务 URL"><el-input v-model="form.remote_auth_url" placeholder="https://auth.example.com/introspect"/></el-form-item>
       <div class="section-title">内容处理</div>
-      <el-form-item><el-switch v-model="form.image_enabled" active-text="启用 libvips 图片处理" inactive-text="仅返回原始内容"/></el-form-item>
+      <el-form-item>
+        <el-switch v-model="form.image_enabled" active-text="启用 libvips 图片处理" inactive-text="仅返回原始内容"/>
+        <p class="field-hint">请求参数支持 w、h、q、format，以及 fit=inside|contain|cover|fill|outside。cover 可配合 position=center|top|right|bottom|left|smart。</p>
+      </el-form-item>
       <el-form-item><el-switch v-model="form.enabled" active-text="立即启用映射"/></el-form-item>
     </el-form>
     <template #footer><el-button @click="dialog=false">取消</el-button><el-button type="primary" @click="save">保存并生效</el-button></template>
