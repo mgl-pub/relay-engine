@@ -9,6 +9,7 @@ Relay Engine is not a general-purpose reverse proxy, web server, or object stora
 - File Map management UI and REST API
 - HTTP backend and local-directory content sources
 - Per-map authentication: none, local HMAC JWT, or remote validation
+- Credential extraction from Authorization Bearer, a configurable HTTP header, or a configurable cookie
 - Image transformation through system libvips (via bimg)
 - SQLite-backed configuration with atomic in-memory runtime snapshots
 - Bounded disk cache for transformed image responses (1-hour TTL, 512 MiB cap)
@@ -34,6 +35,8 @@ docker compose up -d --build
 Open http://127.0.0.1:8080 and enter the admin token.
 
 The SQLite database and derived image cache use persistent Docker volumes (`relay-data` and `relay-cache`). Mount local content directories read-only into the container before creating local File Maps.
+
+Authentication credentials can be read from `Authorization: Bearer`, a configured header such as `X-Access-Token`, or a configured cookie such as `access_token`. Private image cache keys are scoped to the selected credential source.
 
 ## Content URLs
 
