@@ -16,6 +16,7 @@ func(s *Snapshot)Reload(store *filemap.Store)error{
 	v:=s.version.Add(1);s.current.Store(&RuntimeConfig{Maps:rows,Version:v});return nil
 }
 func(s *Snapshot)Current()*RuntimeConfig{return s.current.Load()}
+func(s *Snapshot)Version()uint64{return s.current.Load().Version}
 func(s *Snapshot)Match(requestPath string)(filemap.Model,bool){
 	for _,m:=range s.current.Load().Maps{if !m.Enabled{continue};prefix:=m.PathPrefix;if strings.HasPrefix(requestPath,prefix)||strings.TrimSuffix(prefix,"/")==requestPath{return m,true}}
 	return filemap.Model{},false
