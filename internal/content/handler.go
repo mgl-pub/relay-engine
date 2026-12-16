@@ -205,7 +205,7 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, m filemap.Mo
 	cacheKey := ""
 	if m.ImageEnabled && r.Method == http.MethodGet && shouldTransform(m, imageOptions) {
 		cacheKey = h.cacheKey(m, r, imageOptions)
-		if h.cache != nil { if cached, ok := h.cache.Get(cacheKey); ok { h.writeCachedImage(w, cached, m); return } }
+		if h.cache != nil { if cached, ok := h.cache.Get(cacheKey); ok { h.writeCachedImage(w, cached, m, imageOptions); return } }
 	}
 	if cacheKey != "" {
 		if !h.acquireImageSlot(r) { return }
