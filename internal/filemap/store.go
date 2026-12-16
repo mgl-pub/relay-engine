@@ -54,7 +54,7 @@ func validateTokenSource(m *Model) error {
 func validHTTPToken(value string) bool {
 	if value == "" { return false }
 	for _, c := range value {
-		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' { continue }
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' { continue }
 		return false
 	}
 	return true
