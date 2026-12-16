@@ -21,7 +21,12 @@ func(s *Store)Update(id uint,in Input)(Model,error){
 }
 func(s *Store)Delete(id uint)error{return s.db.Delete(&Model{},id).Error}
 func fromInput(in Input,old Model)(Model,error){
-	m:=old;m.Name=strings.TrimSpace(in.Name);p:=strings.TrimSpace(in.PathPrefix);if p==""||p=="/"{m.PathPrefix="/"}else{m.PathPrefix="/"+strings.Trim(p,"/")+"/"}
+	m:=old;m.Name=strings.TrimSpace(in.Name)
+	p:=strings.TrimSpace(in.PathPrefix)
+	if p==""||p=="/"{m.PathPrefix="/"}else{m.PathPrefix="/"+strings.Trim(p,"/")+"/"}
+	if err:=validatePathPrefix(m.PathPrefix);err!=nil{return m,err}
+	if len(m.Name)>120{return m,errors.New("name exceeds 120 characters")}
+	if len(m.PathPrefix)>512{return m,errors.New("path_prefix exceeds 512 characters")}
 	m.SourceType=strings.ToLower(strings.TrimSpace(in.SourceType));m.BackendURL=strings.TrimSpace(in.BackendURL);m.LocalRoot=strings.TrimSpace(in.LocalRoot)
 	m.AuthMode=strings.ToLower(strings.TrimSpace(in.AuthMode));m.TokenSource=strings.ToLower(strings.TrimSpace(in.TokenSource));m.TokenHeader=strings.TrimSpace(in.TokenHeader);m.TokenCookie=strings.TrimSpace(in.TokenCookie);m.JWTIssuer=strings.TrimSpace(in.JWTIssuer);m.JWTAudience=strings.TrimSpace(in.JWTAudience)
 	m.RemoteAuthURL=strings.TrimSpace(in.RemoteAuthURL);m.ImageEnabled=in.ImageEnabled
@@ -29,18 +34,43 @@ func fromInput(in Input,old Model)(Model,error){
 	if m.Name==""{return m,errors.New("name is required")}
 	if strings.Contains(m.PathPrefix,"..")||strings.ContainsAny(m.PathPrefix,"?#"){return m,errors.New("invalid path prefix")}
 	switch m.SourceType{
-	case "http":u,e:=url.Parse(m.BackendURL);if e!=nil||(u.Scheme!="http"&&u.Scheme!="https")||u.Host==""{return m,errors.New("backend_url must be an absolute http or https URL")};m.LocalRoot=""
-	case "local":if m.LocalRoot==""||!path.IsAbs(m.LocalRoot){return m,errors.New("local_root must be an absolute path")};m.BackendURL=""
+	case "http":
+		if err:=validateHTTPURL(m.BackendURL);err!=nil{return m,errors.New("backend_url must be an absolute http or https URL without userinfo or fragment")}
+		if len(m.BackendURL)>2048{return m,errors.New("backend_url exceeds 2048 characters")}
+		m.LocalRoot=""
+	case "local":
+		if m.LocalRoot==""||!path.IsAbs(m.LocalRoot){return m,errors.New("local_root must be an absolute path")}
+		if len(m.LocalRoot)>2048{return m,errors.New("local_root exceeds 2048 characters")}
+		m.BackendURL=""
 	default:return m,errors.New("source_type must be http or local")
 	}
 	if m.TokenSource == "" { m.TokenSource = "bearer" }
 	switch m.AuthMode{
 	case "","none":m.AuthMode="none";m.JWTSecret="";m.TokenSource="bearer";m.TokenHeader="";m.TokenCookie=""
 	case "jwt":if err:=validateTokenSource(&m);err!=nil{return m,err};if in.JWTSecret!=""{m.JWTSecret=in.JWTSecret}else if old.JWTSecret==""{return m,errors.New("jwt_secret is required for jwt authentication")}
-	case "remote":if err:=validateTokenSource(&m);err!=nil{return m,err};m.JWTSecret="";u,e:=url.Parse(m.RemoteAuthURL);if e!=nil||(u.Scheme!="http"&&u.Scheme!="https")||u.Host==""{return m,errors.New("remote_auth_url must be an absolute http or https URL")}
+	case "remote":
+		if err:=validateTokenSource(&m);err!=nil{return m,err}
+		m.JWTSecret=""
+		if err:=validateHTTPURL(m.RemoteAuthURL);err!=nil{return m,errors.New("remote_auth_url must be an absolute http or https URL without userinfo or fragment")}
+		if len(m.RemoteAuthURL)>2048{return m,errors.New("remote_auth_url exceeds 2048 characters")}
 	default:return m,errors.New("auth_mode must be none, jwt, or remote")
 	}
 	return m,nil
+}
+func validateHTTPURL(raw string) error {
+	u,err:=url.Parse(strings.TrimSpace(raw))
+	if err!=nil{return err}
+	if (u.Scheme!="http"&&u.Scheme!="https")||u.Host==""||u.Hostname()==""||u.User!=nil||u.Fragment!=""||u.Opaque!=""{return errors.New("invalid HTTP URL")}
+	return nil
+}
+func validatePathPrefix(prefix string) error {
+	if prefix=="/"{return nil}
+	if strings.ContainsAny(prefix,"\\\\?#%")||strings.Contains(prefix,"//"){return errors.New("path_prefix contains an invalid character or repeated slash")}
+	for _,part:=range strings.Split(strings.Trim(prefix,"/"),"/"){
+		if part==""||part=="."||part==".."{return errors.New("path_prefix contains an invalid segment")}
+		for _,r:=range part{if r<0x21||r==0x7f{return errors.New("path_prefix contains a control or whitespace character")}}
+	}
+	return nil
 }
 func validateTokenSource(m *Model) error {
 	switch m.TokenSource {
