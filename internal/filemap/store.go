@@ -27,6 +27,9 @@ func fromInput(in Input,old Model)(Model,error){
 	if err:=validatePathPrefix(m.PathPrefix);err!=nil{return m,err}
 	if len(m.Name)>120{return m,errors.New("name exceeds 120 characters")}
 	if len(m.PathPrefix)>512{return m,errors.New("path_prefix exceeds 512 characters")}
+	if len(m.TokenHeader)>128||len(m.TokenCookie)>128{return m,errors.New("token header or cookie name exceeds 128 characters")}
+	if len(m.JWTSecret)>2048||len(in.JWTSecret)>2048{return m,errors.New("jwt_secret exceeds 2048 characters")}
+	if len(m.JWTIssuer)>512||len(m.JWTAudience)>512{return m,errors.New("jwt issuer or audience exceeds 512 characters")}
 	m.SourceType=strings.ToLower(strings.TrimSpace(in.SourceType));m.BackendURL=strings.TrimSpace(in.BackendURL);m.LocalRoot=strings.TrimSpace(in.LocalRoot)
 	m.AuthMode=strings.ToLower(strings.TrimSpace(in.AuthMode));m.TokenSource=strings.ToLower(strings.TrimSpace(in.TokenSource));m.TokenHeader=strings.TrimSpace(in.TokenHeader);m.TokenCookie=strings.TrimSpace(in.TokenCookie);m.JWTIssuer=strings.TrimSpace(in.JWTIssuer);m.JWTAudience=strings.TrimSpace(in.JWTAudience)
 	m.RemoteAuthURL=strings.TrimSpace(in.RemoteAuthURL);m.ImageEnabled=in.ImageEnabled
