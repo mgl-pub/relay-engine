@@ -14,9 +14,30 @@ import (
 	"github.com/mgl-pub/relay-engine/internal/filemap"
 )
 type authResponse struct{Authenticated bool `json:"authenticated"`;Subject string `json:"subject"`}
+func extractToken(m filemap.Model, r *http.Request) (string, error) {
+	var token string
+	switch m.TokenSource {
+	case "", "bearer":
+		parts := strings.Fields(r.Header.Get("Authorization"))
+		if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") { return "", errors.New("missing bearer token") }
+		token = parts[1]
+	case "header":
+		token = strings.TrimSpace(r.Header.Get(m.TokenHeader))
+		if strings.HasPrefix(strings.ToLower(token), "bearer ") { parts := strings.Fields(token); if len(parts) != 2 { return "", errors.New("invalid token header") }; token = parts[1] }
+	case "cookie":
+		cookie, err := r.Cookie(m.TokenCookie)
+		if err != nil { return "", errors.New("missing authentication cookie") }
+		token = strings.TrimSpace(cookie.Value)
+	default:
+		return "", errors.New("unsupported token source")
+	}
+	if token == "" { return "", errors.New("missing authentication token") }
+	return token, nil
+}
 func authorize(m filemap.Model,r *http.Request,resource string)error{
 	if m.AuthMode==""||m.AuthMode=="none"{return nil}
-	token:=strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"),"Bearer "));if token==""{return errors.New("missing bearer token")}
+	token, tokenErr := extractToken(m, r)
+	if tokenErr != nil { return tokenErr }
 	switch m.AuthMode{
 	case "jwt":
 		claims:=jwt.MapClaims{}

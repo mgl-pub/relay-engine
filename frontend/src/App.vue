@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
-type FileMap = {id:number;name:string;path_prefix:string;source_type:string;backend_url?:string;local_root?:string;auth_mode:string;jwt_secret_configured:boolean;jwt_issuer?:string;jwt_audience?:string;remote_auth_url?:string;image_enabled:boolean;enabled:boolean}
+type FileMap = {id:number;name:string;path_prefix:string;source_type:string;backend_url?:string;local_root?:string;auth_mode:string;token_source:string;token_header?:string;token_cookie?:string;jwt_secret_configured:boolean;jwt_issuer?:string;jwt_audience?:string;remote_auth_url?:string;image_enabled:boolean;enabled:boolean}
 const token=ref(sessionStorage.getItem('relay_admin_token')||'')
 const authenticated=ref(false)
 const maps=ref<FileMap[]>([])
@@ -12,7 +12,7 @@ const editing=ref<number|null>(null)
 const form=ref<any>({})
 const activeCount=computed(()=>maps.value.filter(m=>m.enabled).length)
 const imageCount=computed(()=>maps.value.filter(m=>m.image_enabled).length)
-const defaults=()=>({name:'',path_prefix:'/images/',source_type:'http',backend_url:'',local_root:'',auth_mode:'none',jwt_secret:'',jwt_issuer:'',jwt_audience:'',remote_auth_url:'',image_enabled:false,enabled:true})
+const defaults=()=>({name:'',path_prefix:'/images/',source_type:'http',backend_url:'',local_root:'',auth_mode:'none',token_source:'bearer',token_header:'',token_cookie:'',jwt_secret:'',jwt_issuer:'',jwt_audience:'',remote_auth_url:'',image_enabled:false,enabled:true})
 const headers=()=>({Authorization:'Bearer '+token.value,'Content-Type':'application/json'})
 async function api(path:string,init:RequestInit={}){const res=await fetch('/api/v1'+path,{...init,headers:{...headers(),...(init.headers||{})}});if(!res.ok){const body=await res.json().catch(()=>({}));throw new Error(body.error||res.statusText)}return res.status===204?null:res.json()}
 async function load(){loading.value=true;try{const data=await api('/file-maps');maps.value=data.items;authenticated.value=true}catch(e:any){authenticated.value=false;if(e.message!=='unauthorized')ElMessage.error(e.message)}finally{loading.value=false}}
@@ -66,10 +66,18 @@ onMounted(()=>{if(token.value)load()})
       <el-form-item v-else label="本地绝对目录" required><el-input v-model="form.local_root" placeholder="/data/assets/"/></el-form-item>
       <div class="section-title">认证策略</div>
       <el-form-item label="认证模式"><el-radio-group v-model="form.auth_mode"><el-radio-button value="none">不认证</el-radio-button><el-radio-button value="jwt">本地 JWT</el-radio-button><el-radio-button value="remote">远程认证</el-radio-button></el-radio-group></el-form-item>
+      <template v-if="form.auth_mode!=='none'">
+        <el-form-item label="Token 位置"><el-radio-group v-model="form.token_source"><el-radio-button value="bearer">Authorization Bearer</el-radio-button><el-radio-button value="header">自定义 Header</el-radio-button><el-radio-button value="cookie">Cookie</el-radio-button></el-radio-group></el-form-item>
+        <el-form-item v-if="form.token_source==='header'" label="Header 名称" required><el-input v-model="form.token_header" placeholder="例如：X-Access-Token"/></el-form-item>
+        <el-form-item v-if="form.token_source==='cookie'" label="Cookie 名称" required><el-input v-model="form.token_cookie" placeholder="例如：access_token"/></el-form-item>
+      </template>
       <template v-if="form.auth_mode==='jwt'"><el-form-item label="HMAC 密钥"><el-input v-model="form.jwt_secret" type="password" show-password :placeholder="editing?'留空则保留现有密钥':'JWT signing secret'"/></el-form-item><el-form-item label="Issuer（可选）"><el-input v-model="form.jwt_issuer"/></el-form-item><el-form-item label="Audience（可选）"><el-input v-model="form.jwt_audience"/></el-form-item></template>
       <el-form-item v-if="form.auth_mode==='remote'" label="认证服务 URL"><el-input v-model="form.remote_auth_url" placeholder="https://auth.example.com/introspect"/></el-form-item>
       <div class="section-title">内容处理</div>
-      <el-form-item><el-switch v-model="form.image_enabled" active-text="启用 libvips 图片处理" inactive-text="仅返回原始内容"/></el-form-item>
+      <el-form-item>
+        <el-switch v-model="form.image_enabled" active-text="启用 libvips 图片处理" inactive-text="仅返回原始内容"/>
+        <p class="field-hint">请求参数支持 w、h、q、format，以及 fit=inside|contain|cover|fill|outside。cover 可配合 position=center|top|right|bottom|left|smart。</p>
+      </el-form-item>
       <el-form-item><el-switch v-model="form.enabled" active-text="立即启用映射"/></el-form-item>
     </el-form>
     <template #footer><el-button @click="dialog=false">取消</el-button><el-button type="primary" @click="save">保存并生效</el-button></template>

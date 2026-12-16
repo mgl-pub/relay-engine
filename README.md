@@ -9,6 +9,7 @@ Relay Engine is not a general-purpose reverse proxy, web server, or object stora
 - File Map management UI and REST API
 - HTTP backend and local-directory content sources
 - Per-map authentication: none, local HMAC JWT, or remote validation
+- Credential extraction from Authorization Bearer, a configurable HTTP header, or a configurable cookie
 - Image transformation through system libvips (via bimg)
 - SQLite-backed configuration with atomic in-memory runtime snapshots
 - Bounded disk cache for transformed image responses (1-hour TTL, 512 MiB cap)
@@ -35,12 +36,19 @@ Open http://127.0.0.1:8080 and enter the admin token.
 
 The SQLite database and derived image cache use persistent Docker volumes (`relay-data` and `relay-cache`). Mount local content directories read-only into the container before creating local File Maps.
 
+Authentication credentials can be read from `Authorization: Bearer`, a configured header such as `X-Access-Token`, or a configured cookie such as `access_token`. Private image cache keys are scoped to the selected credential source.
+
 ## Content URLs
 
-A File Map such as `/images/` maps to an HTTP backend or a local directory. Image transformations are requested with query parameters:
+A File Map such as `/images/` maps to an HTTP backend or a local directory. Image transformations are requested with query parameters. Supported fit modes are `inside` (default), `contain`, `cover`, `fill`, and `outside`. `position` is available with `fit=cover`: `center`, `top`, `right`, `bottom`, `left`, or `smart`.
 
 - `?w=640`
 - `?w=640&h=480`
+- `?w=640&h=480&fit=cover` (crop to the requested dimensions)
+- `?w=640&h=480&fit=cover&position=smart` (smart crop)
+- `?w=640&h=480&fit=contain` (pad to the requested canvas)
+- `?w=640&h=480&fit=fill` (stretch to exact dimensions)
+- `?w=640&h=480&fit=outside` (allow enlargement while preserving aspect ratio)
 - `?w=640&format=webp&q=82`
 - `?format=auto` (negotiates AVIF/WebP from the Accept header)
 

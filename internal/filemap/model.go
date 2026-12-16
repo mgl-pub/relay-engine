@@ -12,6 +12,9 @@ type Model struct {
 	BackendURL string `gorm:"size:2048" json:"backend_url,omitempty"`
 	LocalRoot string `gorm:"size:2048" json:"local_root,omitempty"`
 	AuthMode string `gorm:"size:16;not null;default:none" json:"auth_mode"`
+	TokenSource string `gorm:"size:16;not null;default:bearer" json:"token_source"`
+	TokenHeader string `gorm:"size:128" json:"token_header,omitempty"`
+	TokenCookie string `gorm:"size:128" json:"token_cookie,omitempty"`
 	JWTSecret string `gorm:"size:2048" json:"-"`
 	JWTIssuer string `gorm:"size:512" json:"jwt_issuer,omitempty"`
 	JWTAudience string `gorm:"size:512" json:"jwt_audience,omitempty"`
@@ -28,6 +31,9 @@ type Input struct {
 	BackendURL string `json:"backend_url"`
 	LocalRoot string `json:"local_root"`
 	AuthMode string `json:"auth_mode"`
+	TokenSource string `json:"token_source"`
+	TokenHeader string `json:"token_header"`
+	TokenCookie string `json:"token_cookie"`
 	JWTSecret string `json:"jwt_secret"`
 	JWTIssuer string `json:"jwt_issuer"`
 	JWTAudience string `json:"jwt_audience"`
@@ -43,6 +49,9 @@ type Public struct {
 	BackendURL string `json:"backend_url,omitempty"`
 	LocalRoot string `json:"local_root,omitempty"`
 	AuthMode string `json:"auth_mode"`
+	TokenSource string `json:"token_source"`
+	TokenHeader string `json:"token_header,omitempty"`
+	TokenCookie string `json:"token_cookie,omitempty"`
 	JWTSecretConfigured bool `json:"jwt_secret_configured"`
 	JWTIssuer string `json:"jwt_issuer,omitempty"`
 	JWTAudience string `json:"jwt_audience,omitempty"`
@@ -53,5 +62,5 @@ type Public struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 func (m Model) ToPublic() Public {
-	return Public{ID:m.ID,Name:m.Name,PathPrefix:m.PathPrefix,SourceType:m.SourceType,BackendURL:m.BackendURL,LocalRoot:m.LocalRoot,AuthMode:m.AuthMode,JWTSecretConfigured:m.JWTSecret!="",JWTIssuer:m.JWTIssuer,JWTAudience:m.JWTAudience,RemoteAuthURL:m.RemoteAuthURL,ImageEnabled:m.ImageEnabled,Enabled:m.Enabled,CreatedAt:m.CreatedAt,UpdatedAt:m.UpdatedAt}
+	return Public{ID:m.ID,Name:m.Name,PathPrefix:m.PathPrefix,SourceType:m.SourceType,BackendURL:m.BackendURL,LocalRoot:m.LocalRoot,AuthMode:m.AuthMode,TokenSource:m.TokenSource,TokenHeader:m.TokenHeader,TokenCookie:m.TokenCookie,JWTSecretConfigured:m.JWTSecret!="",JWTIssuer:m.JWTIssuer,JWTAudience:m.JWTAudience,RemoteAuthURL:m.RemoteAuthURL,ImageEnabled:m.ImageEnabled,Enabled:m.Enabled,CreatedAt:m.CreatedAt,UpdatedAt:m.UpdatedAt}
 }

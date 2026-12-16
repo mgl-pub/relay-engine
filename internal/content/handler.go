@@ -53,15 +53,38 @@ func NewHandler(s *config.Snapshot) *Handler {
 }
 
 func (h *Handler) cacheKey(m filemap.Model, r *http.Request) string {
-	authHash := sha256.Sum256([]byte(r.Header.Get("Authorization")))
+	authHash := sha256.Sum256([]byte(cacheCredential(m, r)))
 	return fmt.Sprintf("%d|%s|%s|%s|%x", m.ID, m.BackendURL, m.LocalRoot, r.URL.Path+"?"+r.URL.RawQuery+"|"+r.Header.Get("Accept"), authHash)
 }
 
-func (h *Handler) writeCachedImage(w http.ResponseWriter, data []byte, m filemap.Model) {
-	h.writeImage(w, data, "HIT", m.AuthMode != "" && m.AuthMode != "none")
+func cacheCredential(m filemap.Model, r *http.Request) string {
+	switch m.TokenSource {
+	case "header":
+		return r.Header.Get(m.TokenHeader)
+	case "cookie":
+		c, err := r.Cookie(m.TokenCookie)
+		if err == nil { return c.Value }
+		return ""
+	default:
+		return r.Header.Get("Authorization")
+	}
 }
 
-func (h *Handler) writeImage(w http.ResponseWriter, data []byte, cacheStatus string, private bool) {
+func authVary(m filemap.Model) string {
+	switch m.TokenSource {
+	case "header":
+		if m.TokenHeader != "" { return m.TokenHeader }
+	case "cookie":
+		return "Cookie"
+	}
+	return "Authorization"
+}
+
+func (h *Handler) writeCachedImage(w http.ResponseWriter, data []byte, m filemap.Model) {
+	h.writeImage(w, data, "HIT", m.AuthMode != "" && m.AuthMode != "none", authVary(m))
+}
+
+func (h *Handler) writeImage(w http.ResponseWriter, data []byte, cacheStatus string, private bool, vary string) {
 	mime := "application/octet-stream"
 	switch bimg.ImageTypeName(bimg.DetermineImageType(data)) {
 	case "jpeg": mime = "image/jpeg"
@@ -70,7 +93,7 @@ func (h *Handler) writeImage(w http.ResponseWriter, data []byte, cacheStatus str
 	case "avif": mime = "image/avif"
 	}
 	w.Header().Set("Content-Type", mime)
-	if private { w.Header().Set("Cache-Control", "private, max-age=3600"); w.Header().Set("Vary", "Accept, Authorization") } else { w.Header().Set("Cache-Control", "public, max-age=3600"); w.Header().Set("Vary", "Accept") }
+	if private { w.Header().Set("Cache-Control", "private, max-age=3600"); w.Header().Set("Vary", "Accept, "+vary) } else { w.Header().Set("Cache-Control", "public, max-age=3600"); w.Header().Set("Vary", "Accept") }
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	if cacheStatus != "" { w.Header().Set("X-Relay-Cache", cacheStatus) }
 	_, _ = w.Write(data)
@@ -175,7 +198,7 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, m filemap.Mo
 	base.Path = strings.TrimRight(base.Path, "/") + "/" + strings.TrimLeft(rel, "/")
 	q := base.Query()
 	for k, vs := range r.URL.Query() {
-		if k != "w" && k != "h" && k != "q" && k != "format" {
+		if k != "w" && k != "h" && k != "q" && k != "format" && k != "fit" && k != "position" {
 			for _, v := range vs {
 				q.Add(k, v)
 			}
@@ -219,7 +242,26 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, m filemap.Mo
 }
 
 func hasTransform(u *url.URL) bool {
-	return u.Query().Has("w") || u.Query().Has("h") || u.Query().Has("format") || u.Query().Has("q")
+	return u.Query().Has("w") || u.Query().Has("h") || u.Query().Has("format") || u.Query().Has("q") || u.Query().Has("fit") || u.Query().Has("position")
+}
+
+func imageGravity(position string) (bimg.Gravity, error) {
+	switch position {
+	case "", "center":
+		return bimg.GravityCentre, nil
+	case "top":
+		return bimg.GravityNorth, nil
+	case "right":
+		return bimg.GravityEast, nil
+	case "bottom":
+		return bimg.GravitySouth, nil
+	case "left":
+		return bimg.GravityWest, nil
+	case "smart":
+		return bimg.GravitySmart, nil
+	default:
+		return bimg.GravityCentre, fmt.Errorf("unsupported position")
+	}
 }
 
 func (h *Handler) transform(w http.ResponseWriter, r *http.Request, data []byte, cacheKey string, m filemap.Model) {
@@ -238,7 +280,45 @@ func (h *Handler) transform(w http.ResponseWriter, r *http.Request, data []byte,
 	if quality == 0 {
 		quality = 82
 	}
-	opts := bimg.Options{Width: width, Height: height, Quality: quality}
+	fit := strings.ToLower(strings.TrimSpace(q.Get("fit")))
+	if fit == "" {
+		fit = "inside"
+	}
+	position := strings.ToLower(strings.TrimSpace(q.Get("position")))
+	gravity, err := imageGravity(position)
+	if err != nil {
+		http.Error(w, "invalid image position", http.StatusBadRequest)
+		return
+	}
+	opts := bimg.Options{Width: width, Height: height, Quality: quality, Gravity: gravity}
+	switch fit {
+	case "inside":
+		// Preserve aspect ratio and never enlarge beyond the source dimensions.
+	case "contain":
+		opts.Embed = true
+		opts.Background = bimg.Color{R: 255, G: 255, B: 255}
+	case "cover":
+		if width == 0 || height == 0 {
+			http.Error(w, "fit=cover requires both w and h", http.StatusBadRequest)
+			return
+		}
+		opts.Crop = true
+	case "fill":
+		if width == 0 || height == 0 {
+			http.Error(w, "fit=fill requires both w and h", http.StatusBadRequest)
+			return
+		}
+		opts.Force = true
+	case "outside":
+		opts.Enlarge = true
+	default:
+		http.Error(w, "unsupported image fit", http.StatusBadRequest)
+		return
+	}
+	if position != "" && fit != "cover" {
+		http.Error(w, "position is only supported with fit=cover", http.StatusBadRequest)
+		return
+	}
 	format := strings.ToLower(q.Get("format"))
 	switch format {
 	case "webp":
@@ -265,5 +345,5 @@ func (h *Handler) transform(w http.ResponseWriter, r *http.Request, data []byte,
 		return
 	}
 	if h.cache != nil && cacheKey != "" { _ = h.cache.Set(cacheKey, out) }
-	h.writeImage(w, out, "MISS", m.AuthMode != "" && m.AuthMode != "none")
+	h.writeImage(w, out, "MISS", m.AuthMode != "" && m.AuthMode != "none", authVary(m))
 }
