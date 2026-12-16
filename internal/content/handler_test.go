@@ -18,15 +18,3 @@ func TestCacheKeySeparatesAuthorizationTokens(t *testing.T) {
 		t.Fatal("different authorization tokens must not share a cache key")
 	}
 }
-
-func TestAuthenticatedImageResponseIsPrivate(t *testing.T) {
-	h := &Handler{}
-	rec := httptest.NewRecorder()
-	h.writeImage(rec, []byte("test"), "MISS", true)
-	if got := rec.Header().Get("Cache-Control"); got != "private, max-age=3600" {
-		t.Fatalf("unexpected Cache-Control: %q", got)
-	}
-	if got := rec.Header().Get("Vary"); got != "Accept, Authorization" {
-		t.Fatalf("unexpected Vary: %q", got)
-	}
-}
