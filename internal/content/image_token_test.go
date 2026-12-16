@@ -34,7 +34,7 @@ func TestParseImageParamsRejectsUnsignedOrModifiedInput(t *testing.T) {
 		r := httptest.NewRequest("GET", raw, nil)
 		if _, err := parseImageParams(m, r); err == nil { t.Errorf("expected %q to be rejected", raw) }
 	}
-	token, err := SignImageToken(m.ID, m.ImageSigningSecret, imageTokenPayload{Width: 640, Expires: time.Now().Add(time.Minute).Unix()})
+	token, err := signImageToken(m.ID, m.ImageSigningSecret, imageTokenPayload{Width: 640, Expires: time.Now().Add(time.Minute).Unix()})
 	if err != nil { t.Fatal(err) }
 	r := httptest.NewRequest("GET", "/images/photo.jpg?t="+token+"x", nil)
 	if _, err := parseImageParams(m, r); err == nil { t.Fatal("modified token must be rejected") }
@@ -43,9 +43,9 @@ func TestParseImageParamsRejectsUnsignedOrModifiedInput(t *testing.T) {
 func TestParseImageParamsRejectsExpiredAndCrossMapTokens(t *testing.T) {
 	secret := strings.Repeat("k", 32)
 	m := filemap.Model{ID: 12, ImageEnabled: true, ImageSigningSecret: secret}
-	expired, err := SignImageToken(m.ID, secret, imageTokenPayload{Width: 100, Expires: time.Now().Add(-time.Minute).Unix()})
+	expired, err := signImageToken(m.ID, secret, imageTokenPayload{Width: 100, Expires: time.Now().Add(-time.Minute).Unix()})
 	if err != nil { t.Fatal(err) }
-	crossMap, err := SignImageToken(m.ID+1, secret, imageTokenPayload{Width: 100, Expires: time.Now().Add(time.Minute).Unix()})
+	crossMap, err := signImageToken(m.ID+1, secret, imageTokenPayload{Width: 100, Expires: time.Now().Add(time.Minute).Unix()})
 	if err != nil { t.Fatal(err) }
 	for _, token := range []string{expired, crossMap} {
 		r := httptest.NewRequest("GET", "/images/a.jpg?t="+token, nil)
@@ -61,7 +61,7 @@ func TestParseImageParamsEnforcesPixelAndFitLimits(t *testing.T) {
 		{Width: 400, Fit: "cover", Expires: time.Now().Add(time.Minute).Unix()},
 		{Width: 100, Fit: "nonsense", Expires: time.Now().Add(time.Minute).Unix()},
 	} {
-		token, err := SignImageToken(m.ID, secret, payload)
+		token, err := signImageToken(m.ID, secret, payload)
 		if err != nil { t.Fatal(err) }
 		r := httptest.NewRequest("GET", "/images/a.jpg?t="+token, nil)
 		if _, err := parseImageParams(m, r); err == nil { t.Errorf("expected invalid payload %+v to be rejected", payload) }
