@@ -20,7 +20,7 @@ RUN apk add --no-cache ca-certificates vips vips-heif \
     && adduser -S -D -H -u 10001 -G relay relay
 WORKDIR /app
 COPY --from=backend /out/relay /usr/local/bin/relay
-ENV RELAY_LISTEN=:8080 RELAY_DATA_DIR=/data RELAY_CACHE_DIR=/cache GIN_MODE=release
+ENV RELAY_LISTEN=:8080 RELAY_DATA_DIR=/data RELAY_CACHE_DIR=/cache GIN_MODE=release VIPS_CONCURRENCY=2
 RUN mkdir -p /data /cache && chown relay:relay /data /cache
 USER 10001:10001
 EXPOSE 8080
