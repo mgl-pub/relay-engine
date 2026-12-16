@@ -237,6 +237,15 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, m filemap.Mo
 	}
 }
 
+func queryInt(q url.Values, key string) (int, error) {
+	values, exists := q[key]
+	if !exists { return 0, nil }
+	if len(values) != 1 || values[0] == "" { return 0, fmt.Errorf("%s must have exactly one integer value", key) }
+	value, err := strconv.Atoi(values[0])
+	if err != nil { return 0, fmt.Errorf("%s must be an integer", key) }
+	return value, nil
+}
+
 func hasTransform(u *url.URL) bool {
 	return u.Query().Has("w") || u.Query().Has("h") || u.Query().Has("format") || u.Query().Has("q") || u.Query().Has("fit") || u.Query().Has("position")
 }
@@ -266,9 +275,12 @@ func (h *Handler) transform(w http.ResponseWriter, r *http.Request, data []byte,
 		return
 	}
 	q := r.URL.Query()
-	width, _ := strconv.Atoi(q.Get("w"))
-	height, _ := strconv.Atoi(q.Get("h"))
-	quality, _ := strconv.Atoi(q.Get("q"))
+	width, err := queryInt(q, "w")
+	if err != nil { http.Error(w, "invalid image parameters", http.StatusBadRequest); return }
+	height, err := queryInt(q, "h")
+	if err != nil { http.Error(w, "invalid image parameters", http.StatusBadRequest); return }
+	quality, err := queryInt(q, "q")
+	if err != nil { http.Error(w, "invalid image parameters", http.StatusBadRequest); return }
 	if width < 0 || width > 4096 || height < 0 || height > 4096 || quality < 0 || quality > 100 {
 		http.Error(w, "invalid image parameters", http.StatusBadRequest)
 		return
