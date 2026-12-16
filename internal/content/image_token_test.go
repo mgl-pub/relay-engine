@@ -97,3 +97,16 @@ func TestEstimateOutputSizeCapsSingleAxisResize(t *testing.T) {
 		t.Fatalf("contain should use the target canvas: %dx%d", w, h)
 	}
 }
+
+func TestImageMaxAgeNeverOutlivesToken(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	if got := imageMaxAge(imageParams{Expires: now.Add(5 * time.Minute).Unix()}, now); got != 300 {
+		t.Fatalf("got max-age %d, want 300", got)
+	}
+	if got := imageMaxAge(imageParams{Expires: now.Add(2 * time.Hour).Unix()}, now); got != 3600 {
+		t.Fatalf("got max-age %d, want 3600", got)
+	}
+	if got := imageMaxAge(imageParams{Expires: now.Add(-time.Minute).Unix()}, now); got != 0 {
+		t.Fatalf("got max-age %d, want 0", got)
+	}
+}
