@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
-type FileMap = {id:number;name:string;path_prefix:string;source_type:string;backend_url?:string;local_root?:string;auth_mode:string;token_source:string;token_header?:string;token_cookie?:string;jwt_secret_configured:boolean;jwt_issuer?:string;jwt_audience?:string;remote_auth_url?:string;image_enabled:boolean;enabled:boolean}
+type FileMap = {id:number;name:string;path_prefix:string;source_type:string;backend_url?:string;local_root?:string;auth_mode:string;token_source:string;token_header?:string;token_cookie?:string;jwt_secret_configured:boolean;jwt_issuer?:string;jwt_audience?:string;remote_auth_url?:string;image_enabled:boolean;image_format:string;image_quality:number;enabled:boolean}
 const token=ref(sessionStorage.getItem('relay_admin_token')||'')
 const authenticated=ref(false)
 const maps=ref<FileMap[]>([])
@@ -12,7 +12,7 @@ const editing=ref<number|null>(null)
 const form=ref<any>({})
 const activeCount=computed(()=>maps.value.filter(m=>m.enabled).length)
 const imageCount=computed(()=>maps.value.filter(m=>m.image_enabled).length)
-const defaults=()=>({name:'',path_prefix:'/images/',source_type:'http',backend_url:'',local_root:'',auth_mode:'none',token_source:'bearer',token_header:'',token_cookie:'',jwt_secret:'',jwt_issuer:'',jwt_audience:'',remote_auth_url:'',image_enabled:false,enabled:true})
+const defaults=()=>({name:'',path_prefix:'/images/',source_type:'http',backend_url:'',local_root:'',auth_mode:'none',token_source:'bearer',token_header:'',token_cookie:'',jwt_secret:'',jwt_issuer:'',jwt_audience:'',remote_auth_url:'',image_enabled:false,image_format:'original',image_quality:82,enabled:true})
 const headers=()=>({Authorization:'Bearer '+token.value,'Content-Type':'application/json'})
 async function api(path:string,init:RequestInit={}){const res=await fetch('/api/v1'+path,{...init,headers:{...headers(),...(init.headers||{})}});if(!res.ok){const body=await res.json().catch(()=>({}));throw new Error(body.error||res.statusText)}return res.status===204?null:res.json()}
 async function load(){loading.value=true;try{const data=await api('/file-maps');maps.value=data.items;authenticated.value=true}catch(e:any){authenticated.value=false;if(e.message!=='unauthorized')ElMessage.error(e.message)}finally{loading.value=false}}
@@ -76,7 +76,11 @@ onMounted(()=>{if(token.value)load()})
       <div class="section-title">内容处理</div>
       <el-form-item>
         <el-switch v-model="form.image_enabled" active-text="启用 libvips 图片处理" inactive-text="仅返回原始内容"/>
-        <p class="field-hint">请求参数支持 w、h、q、format，以及 fit=inside|contain|cover|fill|outside。cover 可配合 position=center|top|right|bottom|left|smart。</p>
+        <div v-if="form.image_enabled" class="image-options">
+          <el-form-item label="默认输出编码"><el-select v-model="form.image_format" style="width:100%"><el-option label="保持原格式" value="original"/><el-option label="自动协商（AVIF / WebP）" value="auto"/><el-option label="WebP" value="webp"/><el-option label="AVIF" value="avif"/><el-option label="JPEG" value="jpeg"/><el-option label="PNG" value="png"/></el-select></el-form-item>
+          <el-form-item label="默认编码质量"><div class="quality-control"><el-slider v-model="form.image_quality" :min="1" :max="100"/><el-input-number v-model="form.image_quality" :min="1" :max="100" controls-position="right"/></div></el-form-item>
+          <p class="field-hint">原图不会被修改。输出格式仅作用于响应；URL 参数 format 和 q 可覆盖这里的默认设置。支持 w、h、fit、position 等处理参数。</p>
+        </div>
       </el-form-item>
       <el-form-item><el-switch v-model="form.enabled" active-text="立即启用映射"/></el-form-item>
     </el-form>
