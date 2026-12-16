@@ -1,6 +1,7 @@
 package content
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
