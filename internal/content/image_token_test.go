@@ -12,7 +12,7 @@ import (
 
 func TestParseImageParamsAcceptsSignedOpaqueToken(t *testing.T) {
 	m := filemap.Model{ID: 12, ImageEnabled: true, ImageFormat: "webp", ImageQuality: 80, ImageSigningSecret: strings.Repeat("s", 32)}
-	token, err := SignImageToken(m.ID, m.ImageSigningSecret, imageTokenPayload{
+	token, err := signImageToken(m.ID, m.ImageSigningSecret, imageTokenPayload{
 		Width: 640, Height: 480, Quality: 75, Format: "avif", Fit: "cover", Position: "smart",
 		Expires: time.Now().Add(5 * time.Minute).Unix(),
 	})
