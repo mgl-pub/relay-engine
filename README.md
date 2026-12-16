@@ -43,9 +43,25 @@ Authentication credentials can be read from `Authorization: Bearer`, a configure
 A File Map such as `/images/` maps to an HTTP backend or a local directory. Its default output format and quality are configured in the management UI. The original source file is never modified. Ordinary image requests need no query parameters.
 
 Optional transformations use one opaque signed token:
-- `?t=<base64url-payload>.<base64url-hmac>`
+- `?t=<opaque-base64url-token>`
 
-The payload is JSON encoded with unpadded base64url. Supported fields are `w` (width), `h` (height), `q` (quality), `f` (format), `fit`, `p` (crop position), and required `e` (Unix expiry). The HMAC-SHA256 message is `<file-map-id>.<encoded-payload>`, keyed by the File Map's image signing secret. Tokens are bound to one File Map, expire within 30 days, and are rejected if modified. Keep the signing secret on your application server; never ship it to browsers. Raw `w`, `h`, `q`, `format`, `fit`, and `position` query parameters are rejected.
+The encrypted payload is JSON with optional fields `w` (width), `h` (height), `q` (quality), `f` (format), `fit`, `p` (crop position), and required `e` (Unix expiry). Tokens use AES-256-GCM with a key derived from the File Map's image signing secret and the File Map ID as authenticated associated data. They are opaque, bound to one File Map, expire within 30 days, and cannot be modified without detection. Keep the signing secret on your application server; never ship it to browsers. Raw `w`, `h`, `q`, `format`, `fit`, and `position` query parameters are rejected.
+
+Example Go token creation (run only in your application backend):
+
+```go
+key := sha256.Sum256([]byte(imageSigningSecret))
+block, _ := aes.NewCipher(key[:])
+aead, _ := cipher.NewGCM(block)
+nonce := make([]byte, aead.NonceSize())
+_, _ = rand.Read(nonce)
+payload := []byte(`{"w":400,"h":400,"q":82,"f":"webp","fit":"cover","p":"smart","e":1790000000}`)
+sealed := aead.Seal(nonce, nonce, payload, []byte(strconv.FormatUint(uint64(fileMapID), 10)))
+token := base64.RawURLEncoding.EncodeToString(sealed)
+imageURL := baseURL + "/images/avatar.jpg?t=" + token
+```
+
+The expiry must be a Unix timestamp in the future and no more than 30 days away.
 
 Allowed values: `f=original|auto|webp|avif|jpeg|png`; `fit=inside|contain|cover|fill|outside`; `p=center|top|right|bottom|left|smart`. Width and height are limited to 4096 pixels each, total output to 16 megapixels, and source images to 40 megapixels / 32 MiB. EXIF/GPS metadata stripping is enabled by default and can be configured per File Map.
 
