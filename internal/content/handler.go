@@ -109,6 +109,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	var imageOptions imageParams
+	if m.ImageEnabled {
+		var err error
+		imageOptions, err = parseImageParams(m, r)
+		if err != nil { http.NotFound(w, r); return }
+	}
 	if err := authorize(m, r, r.URL.Path); err != nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -125,15 +131,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	clean := path.Clean("/" + rel)
 	switch m.SourceType {
 	case "local":
-		h.serveLocal(w, r, m, clean)
+		h.serveLocal(w, r, m, clean, imageOptions)
 	case "http":
-		h.serveHTTP(w, r, m, clean)
+		h.serveHTTP(w, r, m, clean, imageOptions)
 	default:
 		http.Error(w, "invalid mapping", http.StatusInternalServerError)
 	}
 }
 
-func (h *Handler) serveLocal(w http.ResponseWriter, r *http.Request, m filemap.Model, rel string) {
+func (h *Handler) serveLocal(w http.ResponseWriter, r *http.Request, m filemap.Model, rel string, imageOptions imageParams) {
 	root, err := os.OpenRoot(m.LocalRoot)
 	if err != nil {
 		http.Error(w, "content root unavailable", http.StatusInternalServerError)
@@ -157,7 +163,7 @@ func (h *Handler) serveLocal(w http.ResponseWriter, r *http.Request, m filemap.M
 		http.NotFound(w, r)
 		return
 	}
-	if m.ImageEnabled && r.Method == http.MethodGet && shouldTransform(m, r.URL) {
+	if m.ImageEnabled && r.Method == http.MethodGet && shouldTransform(m, imageOptions) {
 		key := h.cacheKey(m, r)
 		if h.cache != nil {
 			if cached, ok := h.cache.Get(key); ok {
@@ -174,15 +180,15 @@ func (h *Handler) serveLocal(w http.ResponseWriter, r *http.Request, m filemap.M
 			http.Error(w, "image size limit exceeded", http.StatusRequestEntityTooLarge)
 			return
 		}
-		h.transform(w, r, data, key, m)
+		h.transform(w, r, data, key, m, imageOptions)
 		return
 	}
 	http.ServeContent(w, r, filepath.Base(relative), info.ModTime(), file)
 }
 
-func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, m filemap.Model, rel string) {
+func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, m filemap.Model, rel string, imageOptions imageParams) {
 	cacheKey := ""
-	if m.ImageEnabled && r.Method == http.MethodGet && hasTransform(r.URL) {
+	if m.ImageEnabled && r.Method == http.MethodGet && shouldTransform(m, imageOptions) {
 		cacheKey = h.cacheKey(m, r)
 		if h.cache != nil { if cached, ok := h.cache.Get(cacheKey); ok { h.writeCachedImage(w, cached, m); return } }
 	}
@@ -194,7 +200,7 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, m filemap.Mo
 	base.Path = strings.TrimRight(base.Path, "/") + "/" + strings.TrimLeft(rel, "/")
 	q := base.Query()
 	for k, vs := range r.URL.Query() {
-		if k != "w" && k != "h" && k != "q" && k != "format" && k != "fit" && k != "position" {
+		if !m.ImageEnabled {
 			for _, v := range vs {
 				q.Add(k, v)
 			}
@@ -217,13 +223,13 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, m filemap.Mo
 		return
 	}
 	defer resp.Body.Close()
-	if m.ImageEnabled && resp.StatusCode == http.StatusOK && r.Method == http.MethodGet && hasTransform(r.URL) {
+	if m.ImageEnabled && resp.StatusCode == http.StatusOK && r.Method == http.MethodGet && shouldTransform(m, imageOptions) {
 		data, err := io.ReadAll(io.LimitReader(resp.Body, (32<<20)+1))
 		if err != nil || len(data) > 32<<20 {
 			http.Error(w, "image size limit exceeded", http.StatusRequestEntityTooLarge)
 			return
 		}
-		h.transform(w, r, data, cacheKey, m)
+		h.transform(w, r, data, cacheKey, m, imageOptions)
 		return
 	}
 	for _, key := range []string{"Content-Type", "Content-Length", "Content-Encoding", "Content-Disposition", "Cache-Control", "ETag", "Last-Modified", "Accept-Ranges", "Content-Range"} {
@@ -250,8 +256,8 @@ func hasTransform(u *url.URL) bool {
 	return u.Query().Has("w") || u.Query().Has("h") || u.Query().Has("format") || u.Query().Has("q") || u.Query().Has("fit") || u.Query().Has("position")
 }
 
-func shouldTransform(m filemap.Model, u *url.URL) bool {
-	return hasTransform(u) || (m.ImageFormat != "" && m.ImageFormat != "original")
+func shouldTransform(m filemap.Model, options imageParams) bool {
+	return options.Requested || (m.ImageFormat != "" && m.ImageFormat != "original")
 }
 
 func imageGravity(position string) (bimg.Gravity, error) {
@@ -273,34 +279,27 @@ func imageGravity(position string) (bimg.Gravity, error) {
 	}
 }
 
-func (h *Handler) transform(w http.ResponseWriter, r *http.Request, data []byte, cacheKey string, m filemap.Model) {
+func (h *Handler) transform(w http.ResponseWriter, r *http.Request, data []byte, cacheKey string, m filemap.Model, imageOptions imageParams) {
 	if len(data) == 0 || len(data) > 32<<20 {
 		http.Error(w, "image size limit exceeded", http.StatusRequestEntityTooLarge)
 		return
 	}
-	q := r.URL.Query()
-	width, err := queryInt(q, "w")
-	if err != nil { http.Error(w, "invalid image parameters", http.StatusBadRequest); return }
-	height, err := queryInt(q, "h")
-	if err != nil { http.Error(w, "invalid image parameters", http.StatusBadRequest); return }
-	quality, err := queryInt(q, "q")
-	if err != nil { http.Error(w, "invalid image parameters", http.StatusBadRequest); return }
-	if width < 0 || width > 4096 || height < 0 || height > 4096 || quality < 0 || quality > 100 {
-		http.Error(w, "invalid image parameters", http.StatusBadRequest)
-		return
-	}
+	width, height, quality := imageOptions.Width, imageOptions.Height, imageOptions.Quality
+	fit, position := imageOptions.Fit, imageOptions.Position
 	if quality == 0 { quality = m.ImageQuality; if quality == 0 { quality = 82 } }
-	fit := strings.ToLower(strings.TrimSpace(q.Get("fit")))
-	if fit == "" {
-		fit = "inside"
-	}
-	position := strings.ToLower(strings.TrimSpace(q.Get("position")))
 	gravity, err := imageGravity(position)
 	if err != nil {
 		http.Error(w, "invalid image position", http.StatusBadRequest)
 		return
 	}
-	opts := bimg.Options{Width: width, Height: height, Quality: quality, Gravity: gravity}
+	meta, metaErr := bimg.Metadata(data)
+	if metaErr != nil || meta.Size.Width <= 0 || meta.Size.Height <= 0 || int64(meta.Size.Width)*int64(meta.Size.Height) > 40_000_000 {
+		http.Error(w, "unsupported or oversized image", http.StatusUnprocessableEntity); return
+	}
+	if width > 4096 || height > 4096 || int64(width)*int64(height) > 16_777_216 {
+		http.NotFound(w, r); return
+	}
+	opts := bimg.Options{Width: width, Height: height, Quality: quality, Gravity: gravity, StripMetadata: m.ImageStripMetadata}
 	switch fit {
 	case "inside":
 		// Preserve aspect ratio and never enlarge beyond the source dimensions.
@@ -329,7 +328,7 @@ func (h *Handler) transform(w http.ResponseWriter, r *http.Request, data []byte,
 		http.Error(w, "position is only supported with fit=cover", http.StatusBadRequest)
 		return
 	}
-	format := strings.ToLower(strings.TrimSpace(q.Get("format")))
+	format := imageOptions.Format
 	if format == "" { format = m.ImageFormat }
 	switch format {
 	case "original":
@@ -343,11 +342,7 @@ func (h *Handler) transform(w http.ResponseWriter, r *http.Request, data []byte,
 	case "png":
 		opts.Type = bimg.PNG
 	case "", "auto":
-		if strings.Contains(r.Header.Get("Accept"), "image/avif") {
-			opts.Type = bimg.AVIF
-		} else if strings.Contains(r.Header.Get("Accept"), "image/webp") {
-			opts.Type = bimg.WEBP
-		}
+		opts.Type = negotiateImageType(r.Header.Get("Accept"), bimg.DetermineImageType(data))
 	default:
 		http.Error(w, "unsupported image format", http.StatusBadRequest)
 		return
