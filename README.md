@@ -42,7 +42,7 @@ Authentication credentials can be read from `Authorization: Bearer`, a configure
 
 A File Map such as `/images/` maps to an HTTP backend or a local directory. Its default output format and quality are configured in the management UI. The original source file is never modified. Ordinary image requests need no query parameters.
 
-Optional transformations use one opaque signed token:
+Optional transformations use one opaque encrypted token:
 - `?t=<opaque-base64url-token>`
 
 The encrypted payload is JSON with optional fields `w` (width), `h` (height), `q` (quality), `f` (format), `fit`, `p` (crop position), and required `e` (Unix expiry). Tokens use AES-256-GCM with a key derived from the File Map's image signing secret and the File Map ID as authenticated associated data. They are opaque, bound to one File Map, expire within 30 days, and cannot be modified without detection. Keep the signing secret on your application server; never ship it to browsers. Raw `w`, `h`, `q`, `format`, `fit`, and `position` query parameters are rejected.
