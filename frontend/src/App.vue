@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
-type FileMap = {id:number;name:string;path_prefix:string;source_type:string;backend_url?:string;local_root?:string;auth_mode:string;token_source:string;token_header?:string;token_cookie?:string;jwt_secret_configured:boolean;jwt_issuer?:string;jwt_audience?:string;remote_auth_url?:string;image_enabled:boolean;image_format:string;image_quality:number;enabled:boolean}
+type FileMap = {id:number;name:string;path_prefix:string;source_type:string;backend_url?:string;local_root?:string;auth_mode:string;token_source:string;token_header?:string;token_cookie?:string;jwt_secret_configured:boolean;jwt_issuer?:string;jwt_audience?:string;remote_auth_url?:string;image_enabled:boolean;image_format:string;image_quality:number;image_signing_secret_configured:boolean;image_strip_metadata:boolean;enabled:boolean}
 const token=ref(sessionStorage.getItem('relay_admin_token')||'')
 const authenticated=ref(false)
 const maps=ref<FileMap[]>([])
@@ -12,13 +12,13 @@ const editing=ref<number|null>(null)
 const form=ref<any>({})
 const activeCount=computed(()=>maps.value.filter(m=>m.enabled).length)
 const imageCount=computed(()=>maps.value.filter(m=>m.image_enabled).length)
-const defaults=()=>({name:'',path_prefix:'/images/',source_type:'http',backend_url:'',local_root:'',auth_mode:'none',token_source:'bearer',token_header:'',token_cookie:'',jwt_secret:'',jwt_issuer:'',jwt_audience:'',remote_auth_url:'',image_enabled:false,image_format:'original',image_quality:82,enabled:true})
+const defaults=()=>({name:'',path_prefix:'/images/',source_type:'http',backend_url:'',local_root:'',auth_mode:'none',token_source:'bearer',token_header:'',token_cookie:'',jwt_secret:'',jwt_issuer:'',jwt_audience:'',remote_auth_url:'',image_enabled:false,image_format:'original',image_quality:82,image_signing_secret:'',image_strip_metadata:true,enabled:true})
 const headers=()=>({Authorization:'Bearer '+token.value,'Content-Type':'application/json'})
 async function api(path:string,init:RequestInit={}){const res=await fetch('/api/v1'+path,{...init,headers:{...headers(),...(init.headers||{})}});if(!res.ok){const body=await res.json().catch(()=>({}));throw new Error(body.error||res.statusText)}return res.status===204?null:res.json()}
 async function load(){loading.value=true;try{const data=await api('/file-maps');maps.value=data.items;authenticated.value=true}catch(e:any){authenticated.value=false;if(e.message!=='unauthorized')ElMessage.error(e.message)}finally{loading.value=false}}
 function login(){sessionStorage.setItem('relay_admin_token',token.value);load()}
 function openCreate(){editing.value=null;form.value=defaults();dialog.value=true}
-function openEdit(row:FileMap){editing.value=row.id;form.value={...defaults(),...row,jwt_secret:''};dialog.value=true}
+function openEdit(row:FileMap){editing.value=row.id;form.value={...defaults(),...row,jwt_secret:'',image_signing_secret:''};dialog.value=true}
 async function save(){try{await api(editing.value?'/file-maps/'+editing.value:'/file-maps',{method:editing.value?'PUT':'POST',body:JSON.stringify(form.value)});ElMessage.success('映射已保存并生效');dialog.value=false;await load()}catch(e:any){ElMessage.error(e.message)}}
 async function remove(row:FileMap){try{await ElMessageBox.confirm('删除映射「'+row.name+'」？','确认删除',{type:'warning'});await api('/file-maps/'+row.id,{method:'DELETE'});ElMessage.success('已删除');await load()}catch(e:any){if(e!=='cancel')ElMessage.error(e.message)}}
 onMounted(()=>{if(token.value)load()})
@@ -79,7 +79,9 @@ onMounted(()=>{if(token.value)load()})
         <div v-if="form.image_enabled" class="image-options">
           <el-form-item label="默认输出编码"><el-select v-model="form.image_format" style="width:100%"><el-option label="保持原格式" value="original"/><el-option label="自动协商（AVIF / WebP）" value="auto"/><el-option label="WebP" value="webp"/><el-option label="AVIF" value="avif"/><el-option label="JPEG" value="jpeg"/><el-option label="PNG" value="png"/></el-select></el-form-item>
           <el-form-item label="默认编码质量"><div class="quality-control"><el-slider v-model="form.image_quality" :min="1" :max="100"/><el-input-number v-model="form.image_quality" :min="1" :max="100" controls-position="right"/></div></el-form-item>
-          <p class="field-hint">原图不会被修改。输出格式仅作用于响应；URL 参数 format 和 q 可覆盖这里的默认设置。支持 w、h、fit、position 等处理参数。</p>
+          <el-form-item label="图片 URL 签名密钥"><el-input v-model="form.image_signing_secret" type="password" show-password :placeholder="editing && form.image_signing_secret_configured ? '留空则保留现有密钥' : '至少 32 个字符，用于生成不透明令牌'"/></el-form-item>
+          <el-form-item><el-switch v-model="form.image_strip_metadata" active-text="移除 EXIF / GPS 等元数据"/></el-form-item>
+          <p class="field-hint">默认 URL 不需要处理参数。需要单独变换时，由你的服务端生成短期 HMAC 签名令牌，客户端只传一个 t 参数；明文 w/h/q 等参数会被拒绝。</p>
         </div>
       </el-form-item>
       <el-form-item><el-switch v-model="form.enabled" active-text="立即启用映射"/></el-form-item>
