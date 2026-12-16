@@ -22,6 +22,8 @@ type Model struct {
 	ImageEnabled bool `gorm:"not null;default:false" json:"image_enabled"`
 	ImageFormat string `gorm:"size:16;not null;default:original" json:"image_format"`
 	ImageQuality int `gorm:"not null;default:82" json:"image_quality"`
+	ImageSigningSecret string `gorm:"size:128" json:"-"`
+	ImageStripMetadata bool `gorm:"not null;default:true" json:"image_strip_metadata"`
 	Enabled bool `gorm:"not null;default:true" json:"enabled"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -43,6 +45,8 @@ type Input struct {
 	ImageEnabled bool `json:"image_enabled"`
 	ImageFormat string `json:"image_format"`
 	ImageQuality int `json:"image_quality"`
+	ImageSigningSecret string `json:"image_signing_secret"`
+	ImageStripMetadata bool `json:"image_strip_metadata"`
 	Enabled *bool `json:"enabled"`
 }
 type Public struct {
@@ -63,10 +67,12 @@ type Public struct {
 	ImageEnabled bool `json:"image_enabled"`
 	ImageFormat string `json:"image_format"`
 	ImageQuality int `json:"image_quality"`
+	ImageSigningSecretConfigured bool `json:"image_signing_secret_configured"`
+	ImageStripMetadata bool `json:"image_strip_metadata"`
 	Enabled bool `json:"enabled"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
 func (m Model) ToPublic() Public {
-	return Public{ID:m.ID,Name:m.Name,PathPrefix:m.PathPrefix,SourceType:m.SourceType,BackendURL:m.BackendURL,LocalRoot:m.LocalRoot,AuthMode:m.AuthMode,TokenSource:m.TokenSource,TokenHeader:m.TokenHeader,TokenCookie:m.TokenCookie,JWTSecretConfigured:m.JWTSecret!="",JWTIssuer:m.JWTIssuer,JWTAudience:m.JWTAudience,RemoteAuthURL:m.RemoteAuthURL,ImageEnabled:m.ImageEnabled,ImageFormat:m.ImageFormat,ImageQuality:m.ImageQuality,Enabled:m.Enabled,CreatedAt:m.CreatedAt,UpdatedAt:m.UpdatedAt}
+	return Public{ID:m.ID,Name:m.Name,PathPrefix:m.PathPrefix,SourceType:m.SourceType,BackendURL:m.BackendURL,LocalRoot:m.LocalRoot,AuthMode:m.AuthMode,TokenSource:m.TokenSource,TokenHeader:m.TokenHeader,TokenCookie:m.TokenCookie,JWTSecretConfigured:m.JWTSecret!="",JWTIssuer:m.JWTIssuer,JWTAudience:m.JWTAudience,RemoteAuthURL:m.RemoteAuthURL,ImageEnabled:m.ImageEnabled,ImageFormat:m.ImageFormat,ImageQuality:m.ImageQuality,ImageSigningSecretConfigured:m.ImageSigningSecret!="",ImageStripMetadata:m.ImageStripMetadata,Enabled:m.Enabled,CreatedAt:m.CreatedAt,UpdatedAt:m.UpdatedAt}
 }
