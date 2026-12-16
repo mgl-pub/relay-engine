@@ -342,7 +342,7 @@ func (h *Handler) transform(w http.ResponseWriter, r *http.Request, data []byte,
 		http.Error(w, "unsupported or oversized image", http.StatusUnprocessableEntity); return
 	}
 	outWidth, outHeight := estimateOutputSize(meta.Size.Width, meta.Size.Height, width, height, fit)
-	if outWidth <= 0 || outHeight <= 0 || outWidth > 4096 || outHeight > 4096 || int64(outWidth)*int64(outHeight) > 16_000_000 {
+	if outWidth <= 0 || outHeight <= 0 || outWidth > 8192 || outHeight > 8192 || int64(outWidth)*int64(outHeight) > 40_000_000 {
 		http.NotFound(w, r); return
 	}
 	opts := bimg.Options{Width: width, Height: height, Quality: quality, Gravity: gravity, StripMetadata: m.ImageStripMetadata}
