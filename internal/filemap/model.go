@@ -2,7 +2,6 @@ package filemap
 
 import (
 	"time"
-	"gorm.io/gorm"
 )
 
 type Model struct {
@@ -21,7 +20,6 @@ type Model struct {
 	Enabled bool `gorm:"not null;default:true" json:"enabled"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
-	DeletedAt gorm.DeletedAt `gorm:"index" json:"-"`
 }
 type Input struct {
 	Name string `json:"name" binding:"required"`
