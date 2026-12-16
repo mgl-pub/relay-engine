@@ -92,11 +92,11 @@ func (h *Handler) releaseImageSlot() {
 	if h.imageSlots != nil { <-h.imageSlots }
 }
 
-func (h *Handler) writeCachedImage(w http.ResponseWriter, data []byte, m filemap.Model) {
-	h.writeImage(w, data, "HIT", m.AuthMode != "" && m.AuthMode != "none", authVary(m))
+func (h *Handler) writeCachedImage(w http.ResponseWriter, data []byte, m filemap.Model, options imageParams) {
+	h.writeImage(w, data, "HIT", m.AuthMode != "" && m.AuthMode != "none", authVary(m), options)
 }
 
-func (h *Handler) writeImage(w http.ResponseWriter, data []byte, cacheStatus string, private bool, vary string) {
+func (h *Handler) writeImage(w http.ResponseWriter, data []byte, cacheStatus string, private bool, vary string, options imageParams) {
 	mime := "application/octet-stream"
 	switch bimg.ImageTypeName(bimg.DetermineImageType(data)) {
 	case "jpeg": mime = "image/jpeg"
@@ -105,7 +105,8 @@ func (h *Handler) writeImage(w http.ResponseWriter, data []byte, cacheStatus str
 	case "avif": mime = "image/avif"
 	}
 	w.Header().Set("Content-Type", mime)
-	if private { w.Header().Set("Cache-Control", "private, max-age=3600"); w.Header().Set("Vary", "Accept, "+vary) } else { w.Header().Set("Cache-Control", "public, max-age=3600"); w.Header().Set("Vary", "Accept") }
+	maxAge := imageMaxAge(options, time.Now())
+	if private { w.Header().Set("Cache-Control", fmt.Sprintf("private, max-age=%d", maxAge)); w.Header().Set("Vary", "Accept, "+vary) } else { w.Header().Set("Cache-Control", fmt.Sprintf("public, max-age=%d", maxAge)); w.Header().Set("Vary", "Accept") }
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	if cacheStatus != "" { w.Header().Set("X-Relay-Cache", cacheStatus) }
 	_, _ = w.Write(data)
@@ -179,7 +180,7 @@ func (h *Handler) serveLocal(w http.ResponseWriter, r *http.Request, m filemap.M
 		key := h.cacheKey(m, r, imageOptions)
 		if h.cache != nil {
 			if cached, ok := h.cache.Get(key); ok {
-				h.writeCachedImage(w, cached, m)
+				h.writeCachedImage(w, cached, m, imageOptions)
 				return
 			}
 		}
@@ -399,7 +400,7 @@ func (h *Handler) transform(w http.ResponseWriter, r *http.Request, data []byte,
 		return
 	}
 	if h.cache != nil && cacheKey != "" { _ = h.cache.Set(cacheKey, out) }
-	h.writeImage(w, out, "MISS", m.AuthMode != "" && m.AuthMode != "none", authVary(m))
+	h.writeImage(w, out, "MISS", m.AuthMode != "" && m.AuthMode != "none", authVary(m), imageOptions)
 }
 
 func validateResourcePath(rel string) error {
