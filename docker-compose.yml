@@ -1,6 +1,5 @@
 services:
   relay-engine:
-    build: .
     image: ghcr.io/mgl-pub/relay-engine:latest
     container_name: relay-engine
     restart: unless-stopped
