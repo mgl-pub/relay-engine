@@ -40,19 +40,14 @@ Authentication credentials can be read from `Authorization: Bearer`, a configure
 
 ## Content URLs
 
-A File Map such as `/images/` maps to an HTTP backend or a local directory. Image transformations are requested with query parameters. Supported fit modes are `inside` (default), `contain`, `cover`, `fill`, and `outside`. `position` is available with `fit=cover`: `center`, `top`, `right`, `bottom`, `left`, or `smart`.
+A File Map such as `/images/` maps to an HTTP backend or a local directory. Its default output format and quality are configured in the management UI. The original source file is never modified. Ordinary image requests need no query parameters.
 
-- `?w=640`
-- `?w=640&h=480`
-- `?w=640&h=480&fit=cover` (crop to the requested dimensions)
-- `?w=640&h=480&fit=cover&position=smart` (smart crop)
-- `?w=640&h=480&fit=contain` (pad to the requested canvas)
-- `?w=640&h=480&fit=fill` (stretch to exact dimensions)
-- `?w=640&h=480&fit=outside` (allow enlargement while preserving aspect ratio)
-- `?w=640&format=webp&q=82`
+Optional transformations use one opaque signed token:
+- `?t=<base64url-payload>.<base64url-hmac>`
 
-Each File Map can set a default output format (`original`, `auto`, `webp`, `avif`, `jpeg`, or `png`) and quality in the management UI. The original source file is never modified. Explicit `format` and `q` query parameters override the per-map defaults.
-- `?format=auto` (negotiates AVIF/WebP from the Accept header)
+The payload is JSON encoded with unpadded base64url. Supported fields are `w` (width), `h` (height), `q` (quality), `f` (format), `fit`, `p` (crop position), and required `e` (Unix expiry). The HMAC-SHA256 message is `<file-map-id>.<encoded-payload>`, keyed by the File Map's image signing secret. Tokens are bound to one File Map, expire within 30 days, and are rejected if modified. Keep the signing secret on your application server; never ship it to browsers. Raw `w`, `h`, `q`, `format`, `fit`, and `position` query parameters are rejected.
+
+Allowed values: `f=original|auto|webp|avif|jpeg|png`; `fit=inside|contain|cover|fill|outside`; `p=center|top|right|bottom|left|smart`. Width and height are limited to 4096 pixels each, total output to 16 megapixels, and source images to 40 megapixels / 32 MiB. EXIF/GPS metadata stripping is enabled by default and can be configured per File Map.
 
 ## Configuration
 
