@@ -81,7 +81,7 @@ func TestNegotiateImageTypeHonorsQualityWeights(t *testing.T) {
 }
 
 func TestEstimateOutputSizeCapsSingleAxisResize(t *testing.T) {
-	w, h := estimateOutputSize(40000, 1000, 0, 4096, "inside")
+	w, h := estimateOutputSize(40000, 1000, 0, 4096, "outside")
 	if w <= 4096 || h != 4096 {
 		t.Fatalf("expected an oversized estimated output, got %dx%d", w, h)
 	}
