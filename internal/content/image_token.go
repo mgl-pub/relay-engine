@@ -44,6 +44,7 @@ type imageParams struct {
 	Fit string
 	Position string
 	Requested bool
+	Expires int64
 }
 
 func imageTokenAEAD(secret string) (cipher.AEAD, error) {
@@ -106,7 +107,18 @@ func parseImageParams(m filemap.Model, r *http.Request) (imageParams, error) {
 	params.Width, params.Height = payload.Width, payload.Height
 	if payload.Quality != 0 { params.Quality = payload.Quality }
 	params.Requested = true
+	params.Expires = payload.Expires
 	return params, nil
+}
+
+func imageMaxAge(options imageParams, now time.Time) int {
+	maxAge := 3600
+	if options.Expires > 0 {
+		remaining := int(time.Unix(options.Expires, 0).Sub(now).Seconds())
+		if remaining < maxAge { maxAge = remaining }
+	}
+	if maxAge < 0 { return 0 }
+	return maxAge
 }
 
 func negotiateImageType(accept string, fallback bimg.ImageType) bimg.ImageType {
