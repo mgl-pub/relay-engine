@@ -38,11 +38,11 @@ func (h *Handler) cacheKey(m filemap.Model, r *http.Request) string {
 	return fmt.Sprintf("%d|%s|%s|%s|%x", m.ID, m.BackendURL, m.LocalRoot, r.URL.Path+"?"+r.URL.RawQuery+"|"+r.Header.Get("Accept"), authHash)
 }
 
-func (h *Handler) writeCachedImage(w http.ResponseWriter, data []byte) {
-	h.writeImage(w, data, "HIT")
+func (h *Handler) writeCachedImage(w http.ResponseWriter, data []byte, m filemap.Model) {
+	h.writeImage(w, data, "HIT", m.AuthMode != "" && m.AuthMode != "none")
 }
 
-func (h *Handler) writeImage(w http.ResponseWriter, data []byte, cacheStatus string) {
+func (h *Handler) writeImage(w http.ResponseWriter, data []byte, cacheStatus string, private bool) {
 	mime := "application/octet-stream"
 	switch bimg.ImageTypeName(bimg.DetermineImageType(data)) {
 	case "jpeg": mime = "image/jpeg"
@@ -51,8 +51,7 @@ func (h *Handler) writeImage(w http.ResponseWriter, data []byte, cacheStatus str
 	case "avif": mime = "image/avif"
 	}
 	w.Header().Set("Content-Type", mime)
-	w.Header().Set("Cache-Control", "public, max-age=3600")
-	w.Header().Set("Vary", "Accept")
+	if private { w.Header().Set("Cache-Control", "private, max-age=3600"); w.Header().Set("Vary", "Accept, Authorization") } else { w.Header().Set("Cache-Control", "public, max-age=3600"); w.Header().Set("Vary", "Accept") }
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	if cacheStatus != "" { w.Header().Set("X-Relay-Cache", cacheStatus) }
 	_, _ = w.Write(data)
@@ -127,7 +126,7 @@ func (h *Handler) serveLocal(w http.ResponseWriter, r *http.Request, m filemap.M
 	}
 	if m.ImageEnabled && r.Method == http.MethodGet && hasTransform(r.URL) {
 		key := h.cacheKey(m, r)
-		if h.cache != nil { if cached, ok := h.cache.Get(key); ok { h.writeCachedImage(w, cached); return } }
+		if h.cache != nil { if cached, ok := h.cache.Get(key); ok { h.writeCachedImage(w, cached, m); return } }
 		if info.Size() > 32<<20 {
 			http.Error(w, "image size limit exceeded", http.StatusRequestEntityTooLarge)
 			return
@@ -137,7 +136,7 @@ func (h *Handler) serveLocal(w http.ResponseWriter, r *http.Request, m filemap.M
 			http.Error(w, "read failed", http.StatusInternalServerError)
 			return
 		}
-		h.transform(w, r, data, key)
+		h.transform(w, r, data, key, m)
 		return
 	}
 	http.ServeFile(w, r, abs)
@@ -186,7 +185,7 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, m filemap.Mo
 			http.Error(w, "image size limit exceeded", http.StatusRequestEntityTooLarge)
 			return
 		}
-		h.transform(w, r, data, cacheKey)
+		h.transform(w, r, data, cacheKey, m)
 		return
 	}
 	for _, key := range []string{"Content-Type", "Content-Length", "Content-Encoding", "Content-Disposition", "Cache-Control", "ETag", "Last-Modified", "Accept-Ranges", "Content-Range"} {
@@ -204,7 +203,7 @@ func hasTransform(u *url.URL) bool {
 	return u.Query().Has("w") || u.Query().Has("h") || u.Query().Has("format") || u.Query().Has("q")
 }
 
-func (h *Handler) transform(w http.ResponseWriter, r *http.Request, data []byte, cacheKey string) {
+func (h *Handler) transform(w http.ResponseWriter, r *http.Request, data []byte, cacheKey string, m filemap.Model) {
 	if len(data) == 0 || len(data) > 32<<20 {
 		http.Error(w, "image size limit exceeded", http.StatusRequestEntityTooLarge)
 		return
@@ -247,5 +246,5 @@ func (h *Handler) transform(w http.ResponseWriter, r *http.Request, data []byte,
 		return
 	}
 	if h.cache != nil && cacheKey != "" { _ = h.cache.Set(cacheKey, out) }
-	h.writeImage(w, out, "MISS")
+	h.writeImage(w, out, "MISS", m.AuthMode != "" && m.AuthMode != "none")
 }
