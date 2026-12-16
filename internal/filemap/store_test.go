@@ -15,7 +15,7 @@ func TestFromInputValidatesImageSecuritySettings(t *testing.T) {
 	m,err:=fromInput(base,Model{});if err!=nil{t.Fatal(err)}
 	if !m.ImageStripMetadata { t.Fatal("metadata stripping must default to enabled") }
 	base.ImageSigningSecret="short";if _,err:=fromInput(base,Model{});err==nil{t.Fatal("short image signing secret must be rejected")}
-	base.ImageSigningSecret=string(make([]byte,32));if _,err:=fromInput(base,Model{});err!=nil{t.Fatalf("32-byte secret should be accepted: %v",err)}
+	base.ImageSigningSecret="01234567890123456789012345678901";if _,err:=fromInput(base,Model{});err!=nil{t.Fatalf("32-byte secret should be accepted: %v",err)}
 	old:=Model{ID:9,ImageSigningSecret:"existing-secret-that-is-long-enough-123",ImageStripMetadata:false}
 	updated,err:=fromInput(Input{Name:"images",PathPrefix:"/images/",SourceType:"local",LocalRoot:"/srv/images"},old);if err!=nil{t.Fatal(err)}
 	if updated.ImageSigningSecret!=old.ImageSigningSecret||updated.ImageStripMetadata!=old.ImageStripMetadata{t.Fatal("omitted security settings must be preserved on update")}
