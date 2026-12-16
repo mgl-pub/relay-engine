@@ -3,6 +3,7 @@ package content
 import (
 	"io"
 	"fmt"
+	"math"
 	"crypto/sha256"
 	"net/http"
 	"net"
@@ -278,6 +279,26 @@ func shouldTransform(m filemap.Model, options imageParams) bool {
 	return options.Requested || (m.ImageFormat != "" && m.ImageFormat != "original")
 }
 
+func estimateOutputSize(srcWidth, srcHeight, width, height int, fit string) (int, int) {
+	if width == 0 && height == 0 { return srcWidth, srcHeight }
+	if width == 0 {
+		scale := float64(height) / float64(srcHeight)
+		if fit == "inside" && scale > 1 { scale = 1 }
+		return int(math.Ceil(float64(srcWidth)*scale)), int(math.Ceil(float64(srcHeight)*scale))
+	}
+	if height == 0 {
+		scale := float64(width) / float64(srcWidth)
+		if fit == "inside" && scale > 1 { scale = 1 }
+		return int(math.Ceil(float64(srcWidth)*scale)), int(math.Ceil(float64(srcHeight)*scale))
+	}
+	if fit == "cover" || fit == "fill" || fit == "contain" { return width, height }
+	scaleW, scaleH := float64(width)/float64(srcWidth), float64(height)/float64(srcHeight)
+	scale := math.Min(scaleW, scaleH)
+	if fit == "outside" { scale = math.Max(scaleW, scaleH) }
+	if fit == "inside" && scale > 1 { scale = 1 }
+	return int(math.Ceil(float64(srcWidth)*scale)), int(math.Ceil(float64(srcHeight)*scale))
+}
+
 func imageGravity(position string) (bimg.Gravity, error) {
 	switch position {
 	case "", "center":
@@ -320,7 +341,8 @@ func (h *Handler) transform(w http.ResponseWriter, r *http.Request, data []byte,
 	if metaErr != nil || meta.Size.Width <= 0 || meta.Size.Height <= 0 || int64(meta.Size.Width)*int64(meta.Size.Height) > 40_000_000 {
 		http.Error(w, "unsupported or oversized image", http.StatusUnprocessableEntity); return
 	}
-	if width > 4096 || height > 4096 || int64(width)*int64(height) > 16_000_000 {
+	outWidth, outHeight := estimateOutputSize(meta.Size.Width, meta.Size.Height, width, height, fit)
+	if outWidth <= 0 || outHeight <= 0 || outWidth > 4096 || outHeight > 4096 || int64(outWidth)*int64(outHeight) > 16_000_000 {
 		http.NotFound(w, r); return
 	}
 	opts := bimg.Options{Width: width, Height: height, Quality: quality, Gravity: gravity, StripMetadata: m.ImageStripMetadata}
