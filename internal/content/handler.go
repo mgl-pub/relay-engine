@@ -109,15 +109,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if err := authorize(m, r, r.URL.Path); err != nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
 	var imageOptions imageParams
 	if m.ImageEnabled {
 		var err error
 		imageOptions, err = parseImageParams(m, r)
 		if err != nil { http.NotFound(w, r); return }
-	}
-	if err := authorize(m, r, r.URL.Path); err != nil {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return
 	}
 	rel := ""
 	if r.URL.Path != strings.TrimSuffix(m.PathPrefix, "/") {
