@@ -1,11 +1,11 @@
-FROM node:24-alpine3.23 AS frontend
+FROM --platform=$BUILDPLATFORM node:24-alpine3.23 AS frontend
 WORKDIR /web
 COPY frontend/package.json ./
 RUN npm install --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
 
-FROM golang:1.27-alpine3.23 AS backend
+FROM --platform=$TARGETPLATFORM golang:1.27-alpine3.23 AS backend
 RUN apk add --no-cache build-base pkgconf vips-dev
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -14,7 +14,7 @@ COPY . .
 COPY --from=frontend /web/dist/ ./internal/app/web/static/
 RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/relay ./cmd/relay
 
-FROM alpine:3.23
+FROM --platform=$TARGETPLATFORM alpine:3.23
 RUN apk add --no-cache ca-certificates vips vips-heif \
     && addgroup -S -g 10001 relay \
     && adduser -S -D -H -u 10001 -G relay relay
