@@ -146,7 +146,7 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, m filemap.Mo
 	cacheKey := ""
 	if m.ImageEnabled && r.Method == http.MethodGet && hasTransform(r.URL) {
 		cacheKey = h.cacheKey(m, r)
-		if h.cache != nil { if cached, ok := h.cache.Get(cacheKey); ok { h.writeCachedImage(w, cached); return } }
+		if h.cache != nil { if cached, ok := h.cache.Get(cacheKey); ok { h.writeCachedImage(w, cached, m); return } }
 	}
 	base, err := url.Parse(m.BackendURL)
 	if err != nil {
