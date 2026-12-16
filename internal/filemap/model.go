@@ -46,7 +46,7 @@ type Input struct {
 	ImageFormat string `json:"image_format"`
 	ImageQuality int `json:"image_quality"`
 	ImageSigningSecret string `json:"image_signing_secret"`
-	ImageStripMetadata bool `json:"image_strip_metadata"`
+	ImageStripMetadata *bool `json:"image_strip_metadata"`
 	Enabled *bool `json:"enabled"`
 }
 type Public struct {
