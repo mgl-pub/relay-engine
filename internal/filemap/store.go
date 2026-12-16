@@ -30,6 +30,10 @@ func fromInput(in Input,old Model)(Model,error){
 	m.SourceType=strings.ToLower(strings.TrimSpace(in.SourceType));m.BackendURL=strings.TrimSpace(in.BackendURL);m.LocalRoot=strings.TrimSpace(in.LocalRoot)
 	m.AuthMode=strings.ToLower(strings.TrimSpace(in.AuthMode));m.TokenSource=strings.ToLower(strings.TrimSpace(in.TokenSource));m.TokenHeader=strings.TrimSpace(in.TokenHeader);m.TokenCookie=strings.TrimSpace(in.TokenCookie);m.JWTIssuer=strings.TrimSpace(in.JWTIssuer);m.JWTAudience=strings.TrimSpace(in.JWTAudience)
 	m.RemoteAuthURL=strings.TrimSpace(in.RemoteAuthURL);m.ImageEnabled=in.ImageEnabled
+	m.ImageFormat=strings.ToLower(strings.TrimSpace(in.ImageFormat));if m.ImageFormat==""{m.ImageFormat="original"}
+	m.ImageQuality=in.ImageQuality;if m.ImageQuality==0{m.ImageQuality=82}
+	if m.ImageQuality<1||m.ImageQuality>100{return m,errors.New("image_quality must be between 1 and 100")}
+	switch m.ImageFormat{case "original","auto","webp","avif","jpeg","png":default:return m,errors.New("image_format must be original, auto, webp, avif, jpeg, or png") }
 	if len(m.TokenHeader)>128||len(m.TokenCookie)>128{return m,errors.New("token header or cookie name exceeds 128 characters")}
 	if len(in.JWTSecret)>2048||len(m.JWTSecret)>2048{return m,errors.New("jwt_secret exceeds 2048 characters")}
 	if len(m.JWTIssuer)>512||len(m.JWTAudience)>512{return m,errors.New("jwt issuer or audience exceeds 512 characters")}
