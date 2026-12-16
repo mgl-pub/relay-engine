@@ -22,7 +22,9 @@ func(a *API)limitBody()gin.HandlerFunc{return func(c *gin.Context){
 }}
 func(a *API)adminAuth()gin.HandlerFunc{return func(c *gin.Context){
 	if a.adminToken==""{c.AbortWithStatusJSON(503,gin.H{"error":"RELAY_ADMIN_TOKEN is not configured"});return}
-	provided:=strings.TrimPrefix(c.GetHeader("Authorization"),"Bearer ")
+	authorization:=c.GetHeader("Authorization")
+	provided:=""
+	if strings.HasPrefix(authorization,"Bearer "){provided=strings.TrimPrefix(authorization,"Bearer ")}
 	if len(provided)!=len(a.adminToken)||subtle.ConstantTimeCompare([]byte(provided),[]byte(a.adminToken))!=1{c.AbortWithStatusJSON(401,gin.H{"error":"unauthorized"});return}
 	c.Next()
 }}
