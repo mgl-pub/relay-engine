@@ -16,12 +16,12 @@ func(s *Store)Create(in Input)(Model,error){m,err:=fromInput(in,Model{});if err!
 func(s *Store)Update(id uint,in Input)(Model,error){
 	old,err:=s.Get(id);if err!=nil{return old,err};m,err:=fromInput(in,old);if err!=nil{return m,err}
 	if in.JWTSecret==""{m.JWTSecret=old.JWTSecret}
-	err=s.db.Model(&old).Select("*").Omit("id","created_at","deleted_at").Updates(&m).Error
+	err=s.db.Model(&old).Select("*").Omit("id","created_at").Updates(&m).Error
 	if err!=nil{return old,err};return s.Get(id)
 }
 func(s *Store)Delete(id uint)error{return s.db.Delete(&Model{},id).Error}
 func fromInput(in Input,old Model)(Model,error){
-	m:=old;m.Name=strings.TrimSpace(in.Name);m.PathPrefix="/"+strings.Trim(strings.TrimSpace(in.PathPrefix),"/")+"/"
+	m:=old;m.Name=strings.TrimSpace(in.Name);p:=strings.TrimSpace(in.PathPrefix);if p==""||p=="/"{m.PathPrefix="/"}else{m.PathPrefix="/"+strings.Trim(p,"/")+"/"}
 	m.SourceType=strings.ToLower(strings.TrimSpace(in.SourceType));m.BackendURL=strings.TrimSpace(in.BackendURL);m.LocalRoot=strings.TrimSpace(in.LocalRoot)
 	m.AuthMode=strings.ToLower(strings.TrimSpace(in.AuthMode));m.JWTIssuer=strings.TrimSpace(in.JWTIssuer);m.JWTAudience=strings.TrimSpace(in.JWTAudience)
 	m.RemoteAuthURL=strings.TrimSpace(in.RemoteAuthURL);m.ImageEnabled=in.ImageEnabled
