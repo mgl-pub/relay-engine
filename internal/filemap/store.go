@@ -15,7 +15,7 @@ func(s *Store)Get(id uint)(Model,error){var row Model;err:=s.db.First(&row,id).E
 func(s *Store)Create(in Input)(Model,error){m,err:=fromInput(in,Model{});if err!=nil{return m,err};err=s.db.Create(&m).Error;return m,err}
 func(s *Store)Update(id uint,in Input)(Model,error){
 	old,err:=s.Get(id);if err!=nil{return old,err};m,err:=fromInput(in,old);if err!=nil{return m,err}
-	if in.JWTSecret==""{m.JWTSecret=old.JWTSecret}
+	if in.JWTSecret==""{m.JWTSecret=old.JWTSecret};if in.ImageSigningSecret==""{m.ImageSigningSecret=old.ImageSigningSecret}
 	err=s.db.Model(&old).Select("*").Omit("id","created_at").Updates(&m).Error
 	if err!=nil{return old,err};return s.Get(id)
 }
@@ -32,6 +32,8 @@ func fromInput(in Input,old Model)(Model,error){
 	m.RemoteAuthURL=strings.TrimSpace(in.RemoteAuthURL);m.ImageEnabled=in.ImageEnabled
 	m.ImageFormat=strings.ToLower(strings.TrimSpace(in.ImageFormat));if m.ImageFormat==""{m.ImageFormat="original"}
 	m.ImageQuality=in.ImageQuality;if m.ImageQuality==0{m.ImageQuality=82}
+	if len(in.ImageSigningSecret)>128{return m,errors.New("image_signing_secret exceeds 128 characters")};if in.ImageSigningSecret!=""&&len(in.ImageSigningSecret)<32{return m,errors.New("image_signing_secret must be at least 32 characters")};if in.ImageSigningSecret!=""{m.ImageSigningSecret=in.ImageSigningSecret}
+	m.ImageStripMetadata=in.ImageStripMetadata
 	if m.ImageQuality<1||m.ImageQuality>100{return m,errors.New("image_quality must be between 1 and 100")}
 	switch m.ImageFormat{case "original","auto","webp","avif","jpeg","png":default:return m,errors.New("image_format must be original, auto, webp, avif, jpeg, or png") }
 	if len(m.TokenHeader)>128||len(m.TokenCookie)>128{return m,errors.New("token header or cookie name exceeds 128 characters")}
