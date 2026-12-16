@@ -33,7 +33,7 @@ func fromInput(in Input,old Model)(Model,error){
 	m.ImageFormat=strings.ToLower(strings.TrimSpace(in.ImageFormat));if m.ImageFormat==""{m.ImageFormat="original"}
 	m.ImageQuality=in.ImageQuality;if m.ImageQuality==0{m.ImageQuality=82}
 	if len(in.ImageSigningSecret)>128{return m,errors.New("image_signing_secret exceeds 128 characters")};if in.ImageSigningSecret!=""&&len(in.ImageSigningSecret)<32{return m,errors.New("image_signing_secret must be at least 32 characters")};if in.ImageSigningSecret!=""{m.ImageSigningSecret=in.ImageSigningSecret}
-	m.ImageStripMetadata=in.ImageStripMetadata
+	if in.ImageStripMetadata != nil { m.ImageStripMetadata = *in.ImageStripMetadata } else if old.ID == 0 { m.ImageStripMetadata = true }
 	if m.ImageQuality<1||m.ImageQuality>100{return m,errors.New("image_quality must be between 1 and 100")}
 	switch m.ImageFormat{case "original","auto","webp","avif","jpeg","png":default:return m,errors.New("image_format must be original, auto, webp, avif, jpeg, or png") }
 	if len(m.TokenHeader)>128||len(m.TokenCookie)>128{return m,errors.New("token header or cookie name exceeds 128 characters")}
