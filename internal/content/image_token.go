@@ -73,7 +73,7 @@ func parseImageParams(m filemap.Model, r *http.Request) (imageParams, error) {
 		return params, errors.New("image token expired or expiry too far in the future")
 	}
 	if payload.Width < 0 || payload.Height < 0 || payload.Width > 4096 || payload.Height > 4096 ||
-		int64(payload.Width)*int64(payload.Height) > 16_777_216 || payload.Quality < 0 || payload.Quality > 100 {
+		int64(payload.Width)*int64(payload.Height) > 16_000_000 || payload.Quality < 0 || payload.Quality > 100 {
 		return params, errors.New("image token parameters out of range")
 	}
 	if payload.Format != "" {
