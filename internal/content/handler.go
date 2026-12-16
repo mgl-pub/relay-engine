@@ -28,9 +28,28 @@ type Handler struct {
 
 func NewHandler(s *config.Snapshot) *Handler {
 	cacheDir := os.Getenv("RELAY_CACHE_DIR")
-	if cacheDir == "" { cacheDir = "./data/cache" }
+	if cacheDir == "" {
+		cacheDir = "./data/cache"
+	}
 	diskCache, _ := cache.NewDisk(cacheDir, time.Hour)
-	return &Handler{snapshot: s, cache: diskCache, client: &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext, ForceAttemptHTTP2: true, MaxIdleConns: 100, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 30 * time.Second, ExpectContinueTimeout: time.Second, DisableCompression: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}}
+	transport := &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
+		DialContext: (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		ForceAttemptHTTP2: true,
+		MaxIdleConns: 100,
+		IdleConnTimeout: 90 * time.Second,
+		TLSHandshakeTimeout: 10 * time.Second,
+		ResponseHeaderTimeout: 30 * time.Second,
+		ExpectContinueTimeout: time.Second,
+		DisableCompression: true,
+	}
+	client := &http.Client{
+		Transport: transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	return &Handler{snapshot: s, client: client, cache: diskCache}
 }
 
 func (h *Handler) cacheKey(m filemap.Model, r *http.Request) string {
