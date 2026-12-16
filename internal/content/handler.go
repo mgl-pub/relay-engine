@@ -3,6 +3,7 @@ package content
 import (
 	"io"
 	"fmt"
+	"crypto/sha256"
 	"net/http"
 	"net"
 	"net/url"
@@ -33,7 +34,8 @@ func NewHandler(s *config.Snapshot) *Handler {
 }
 
 func (h *Handler) cacheKey(m filemap.Model, r *http.Request) string {
-	return fmt.Sprintf("%d|%s|%s|%s", m.ID, r.URL.Path, r.URL.RawQuery, r.Header.Get("Accept"))
+	authHash := sha256.Sum256([]byte(r.Header.Get("Authorization")))
+	return fmt.Sprintf("%d|%s|%s|%s|%x", m.ID, r.BackendURL, r.LocalRoot, r.URL.Path+"?"+r.URL.RawQuery+"|"+r.Header.Get("Accept"), authHash)
 }
 
 func (h *Handler) writeCachedImage(w http.ResponseWriter, data []byte) {
