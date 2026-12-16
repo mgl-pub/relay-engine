@@ -28,7 +28,7 @@ func TestCacheKeySeparatesCustomHeaderTokens(t *testing.T) {
 	r2 := httptest.NewRequest("GET", "/images/a.jpg?w=320", nil)
 	r1.Header.Set("X-Access-Token", "user-one")
 	r2.Header.Set("X-Access-Token", "user-two")
-	if h.cacheKey(m, r1) == h.cacheKey(m, r2) {
+	if h.cacheKey(m, r1, imageParams{}) == h.cacheKey(m, r2, imageParams{}) {
 		t.Fatal("different custom header tokens must not share a cache key")
 	}
 }
@@ -40,7 +40,7 @@ func TestCacheKeySeparatesCookieTokens(t *testing.T) {
 	r2 := httptest.NewRequest("GET", "/images/a.jpg?w=320", nil)
 	r1.AddCookie(&http.Cookie{Name: "access_token", Value: "user-one"})
 	r2.AddCookie(&http.Cookie{Name: "access_token", Value: "user-two"})
-	if h.cacheKey(m, r1) == h.cacheKey(m, r2) {
+	if h.cacheKey(m, r1, imageParams{}) == h.cacheKey(m, r2, imageParams{}) {
 		t.Fatal("different cookie tokens must not share a cache key")
 	}
 }
