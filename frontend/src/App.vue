@@ -79,9 +79,9 @@ onMounted(()=>{if(token.value)load()})
         <div v-if="form.image_enabled" class="image-options">
           <el-form-item label="默认输出编码"><el-select v-model="form.image_format" style="width:100%"><el-option label="保持原格式" value="original"/><el-option label="自动协商（AVIF / WebP）" value="auto"/><el-option label="WebP" value="webp"/><el-option label="AVIF" value="avif"/><el-option label="JPEG" value="jpeg"/><el-option label="PNG" value="png"/></el-select></el-form-item>
           <el-form-item label="默认编码质量"><div class="quality-control"><el-slider v-model="form.image_quality" :min="1" :max="100"/><el-input-number v-model="form.image_quality" :min="1" :max="100" controls-position="right"/></div></el-form-item>
-          <el-form-item label="图片 URL 签名密钥"><el-input v-model="form.image_signing_secret" type="password" show-password :placeholder="editing && form.image_signing_secret_configured ? '留空则保留现有密钥' : '至少 32 个字符，用于生成不透明令牌'"/></el-form-item>
+          <el-form-item label="图片 URL 签名密钥"><el-input v-model="form.image_signing_secret" type="password" show-password :placeholder="editing && form.image_signing_secret_configured ? '留空则保留现有密钥' : '至少 32 个字符，用于生成不透明加密令牌'"/></el-form-item>
           <el-form-item><el-switch v-model="form.image_strip_metadata" active-text="移除 EXIF / GPS 等元数据"/></el-form-item>
-          <p class="field-hint">默认 URL 不需要处理参数。需要单独变换时，由你的服务端生成短期 HMAC 签名令牌，客户端只传一个 t 参数；明文 w/h/q 等参数会被拒绝。</p>
+          <p class="field-hint">默认 URL 不需要处理参数。需要单独变换时，由你的服务端生成短期加密令牌，客户端只传一个 t 参数；明文 w/h/q 等参数会被拒绝。</p>
         </div>
       </el-form-item>
       <el-form-item><el-switch v-model="form.enabled" active-text="立即启用映射"/></el-form-item>
