@@ -37,10 +37,15 @@ The SQLite database and derived image cache use persistent Docker volumes (`rela
 
 ## Content URLs
 
-A File Map such as `/images/` maps to an HTTP backend or a local directory. Image transformations are requested with query parameters:
+A File Map such as `/images/` maps to an HTTP backend or a local directory. Image transformations are requested with query parameters. Supported fit modes are `inside` (default), `contain`, `cover`, `fill`, and `outside`. `position` is available with `fit=cover`: `center`, `top`, `right`, `bottom`, `left`, or `smart`.
 
 - `?w=640`
 - `?w=640&h=480`
+- `?w=640&h=480&fit=cover` (crop to the requested dimensions)
+- `?w=640&h=480&fit=cover&position=smart` (smart crop)
+- `?w=640&h=480&fit=contain` (pad to the requested canvas)
+- `?w=640&h=480&fit=fill` (stretch to exact dimensions)
+- `?w=640&h=480&fit=outside` (allow enlargement while preserving aspect ratio)
 - `?w=640&format=webp&q=82`
 - `?format=auto` (negotiates AVIF/WebP from the Accept header)
 
