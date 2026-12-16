@@ -56,3 +56,27 @@ func TestFromInputValidatesCookieTokenSource(t *testing.T) {
 		t.Fatalf("cookie configuration not retained: %+v", m)
 	}
 }
+
+func TestFromInputRejectsUnsafeUpstreamURLs(t *testing.T) {
+	for _, raw := range []string{
+		"http://user:password@example.com/assets",
+		"https://example.com/assets#fragment",
+		"file:///etc/passwd",
+	} {
+		_, err := fromInput(Input{Name:"assets",PathPrefix:"/assets/",SourceType:"http",BackendURL:raw},Model{})
+		if err == nil { t.Errorf("expected URL %q to be rejected",raw) }
+	}
+}
+
+func TestFromInputRejectsUnsafePathPrefixes(t *testing.T) {
+	for _, prefix := range []string{
+		"/assets//private/",
+		"/assets/../private/",
+		"/assets/%2e%2e/",
+		"/assets\\private/",
+		"/assets/with space/",
+	} {
+		_, err := fromInput(Input{Name:"assets",PathPrefix:prefix,SourceType:"http",BackendURL:"https://files.example.com"},Model{})
+		if err == nil { t.Errorf("expected path prefix %q to be rejected",prefix) }
+	}
+}

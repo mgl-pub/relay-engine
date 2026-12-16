@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"strings"
 
 	"github.com/mgl-pub/relay-engine/internal/filemap"
 )
@@ -54,5 +55,13 @@ func TestExtractTokenRejectsMalformedBearer(t *testing.T) {
 	r.Header.Set("Authorization","Bearer")
 	if _,err:=extractToken(filemap.Model{TokenSource:"bearer"},r);err==nil {
 		t.Fatal("expected malformed bearer header to be rejected")
+	}
+}
+
+func TestExtractTokenRejectsOversizedCredentials(t *testing.T) {
+	r := httptest.NewRequest("GET", "/", nil)
+	r.Header.Set("Authorization", "Bearer "+strings.Repeat("a", (16<<10)+1))
+	if _, err := extractToken(filemap.Model{TokenSource:"bearer"}, r); err == nil {
+		t.Fatal("expected oversized token to be rejected")
 	}
 }

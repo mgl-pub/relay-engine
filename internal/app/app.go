@@ -34,7 +34,7 @@ func Run() error {
 		contentHandler.ServeHTTP(c.Writer,c.Request)
 	})
 	addr:=env("RELAY_LISTEN",":8080");log.Printf("Relay Engine listening on %s",addr)
-	server:=&http.Server{Addr:addr,Handler:r,ReadHeaderTimeout:10*time.Second,IdleTimeout:90*time.Second}
+	server:=&http.Server{Addr:addr,Handler:r,ReadHeaderTimeout:10*time.Second,ReadTimeout:30*time.Second,IdleTimeout:90*time.Second,MaxHeaderBytes:1<<20}
 	return server.ListenAndServe()
 }
 func env(key,fallback string)string{if v:=strings.TrimSpace(os.Getenv(key));v!=""{return v};return fallback}

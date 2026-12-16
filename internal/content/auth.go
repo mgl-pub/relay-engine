@@ -32,6 +32,7 @@ func extractToken(m filemap.Model, r *http.Request) (string, error) {
 		return "", errors.New("unsupported token source")
 	}
 	if token == "" { return "", errors.New("missing authentication token") }
+	if len(token) > 16<<10 { return "", errors.New("authentication token exceeds 16 KiB") }
 	return token, nil
 }
 func authorize(m filemap.Model,r *http.Request,resource string)error{
