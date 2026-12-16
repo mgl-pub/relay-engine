@@ -11,6 +11,7 @@ Relay Engine is not a general-purpose reverse proxy, web server, or object stora
 - Per-map authentication: none, local HMAC JWT, or remote validation
 - Image transformation through system libvips (via bimg)
 - SQLite-backed configuration with atomic in-memory runtime snapshots
+- Bounded disk cache for transformed image responses (1-hour TTL, 512 MiB cap)
 - Docker deployment
 
 ## Architecture
@@ -32,7 +33,7 @@ docker compose up -d --build
 
 Open http://127.0.0.1:8080 and enter the admin token.
 
-The SQLite database is stored in `./data/relay.db`. Mount local content directories read-only into the container before creating local File Maps.
+The SQLite database is stored in `./data/relay.db`; transformed image cache is stored in `./cache`. Mount local content directories read-only into the container before creating local File Maps.
 
 ## Content URLs
 
@@ -47,6 +48,7 @@ A File Map such as `/images/` maps to an HTTP backend or a local directory. Imag
 
 - `RELAY_LISTEN`: listen address (default `:8080`)
 - `RELAY_DATA_DIR`: persistent data directory (default `./data`)
+- `RELAY_CACHE_DIR`: derived image cache directory (default `./data/cache`); cache data is safe to delete
 - `RELAY_ADMIN_TOKEN`: required bearer token for the management API
 
 ## Important MVP limitations
