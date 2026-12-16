@@ -29,7 +29,8 @@ Generate an admin token and start the service:
 
 ```bash
 export RELAY_ADMIN_TOKEN="$(openssl rand -hex 32)"
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 ```
 
 Open http://127.0.0.1:8080 and enter the admin token.
