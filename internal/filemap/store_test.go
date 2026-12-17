@@ -10,6 +10,17 @@ func TestFromInputValidatesImageOutputSettings(t *testing.T) {
 	base.ImageFormat="avif";base.ImageQuality=101;if _,err:=fromInput(base,Model{});err==nil{t.Fatal("out-of-range quality must be rejected")}
 }
 
+func TestFromInputValidatesImageSecuritySettings(t *testing.T) {
+	base := Input{Name:"images",PathPrefix:"/images/",SourceType:"local",LocalRoot:"/srv/images",ImageEnabled:true}
+	m,err:=fromInput(base,Model{});if err!=nil{t.Fatal(err)}
+	if !m.ImageStripMetadata { t.Fatal("metadata stripping must default to enabled") }
+	base.ImageSigningSecret="short";if _,err:=fromInput(base,Model{});err==nil{t.Fatal("short image signing secret must be rejected")}
+	base.ImageSigningSecret="01234567890123456789012345678901";if _,err:=fromInput(base,Model{});err!=nil{t.Fatalf("32-byte secret should be accepted: %v",err)}
+	old:=Model{ID:9,ImageSigningSecret:"existing-secret-that-is-long-enough-123",ImageStripMetadata:false}
+	updated,err:=fromInput(Input{Name:"images",PathPrefix:"/images/",SourceType:"local",LocalRoot:"/srv/images"},old);if err!=nil{t.Fatal(err)}
+	if updated.ImageSigningSecret!=old.ImageSigningSecret||updated.ImageStripMetadata!=old.ImageStripMetadata{t.Fatal("omitted security settings must be preserved on update")}
+}
+
 func TestFromInputRejectsInvalidBackend(t *testing.T){
 	_,err:=fromInput(Input{Name:"bad",PathPrefix:"/bad/",SourceType:"http",BackendURL:"file:///etc/passwd"},Model{})
 	if err==nil{t.Fatal("expected invalid backend URL")}
@@ -86,5 +97,33 @@ func TestFromInputRejectsUnsafePathPrefixes(t *testing.T) {
 	} {
 		_, err := fromInput(Input{Name:"assets",PathPrefix:prefix,SourceType:"http",BackendURL:"https://files.example.com"},Model{})
 		if err == nil { t.Errorf("expected path prefix %q to be rejected",prefix) }
+	}
+}
+
+func TestFromInputDefaultsAndValidatesImagePresetsAndFormats(t *testing.T) {
+	base := Input{Name:"images", PathPrefix:"/images/", SourceType:"local", LocalRoot:"/srv/images", ImageEnabled:true}
+	m, err := fromInput(base, Model{})
+	if err != nil { t.Fatal(err) }
+	if len(m.ImageAllowedFormats) != 4 || len(m.ImagePresets) != 3 {
+		t.Fatalf("expected default formats and presets, got formats=%v presets=%v", m.ImageAllowedFormats, m.ImagePresets)
+	}
+	base.ImageAllowedFormats = []string{"jpeg", "gif"}
+	if _, err := fromInput(base, Model{}); err == nil {
+		t.Fatal("unsupported input formats must be rejected")
+	}
+	base.ImageAllowedFormats = []string{"webp", "png"}
+	base.ImagePresets = []ImagePreset{{
+		Name:"avatar", Width:256, Height:256, Quality:82,
+		Format:"webp", Fit:"cover", Position:"smart",
+	}}
+	if _, err := fromInput(base, Model{}); err != nil {
+		t.Fatalf("valid preset and format policy rejected: %v", err)
+	}
+	base.ImagePresets = []ImagePreset{
+		{Name:"avatar", Width:256, Height:256, Quality:82, Format:"webp", Fit:"cover"},
+		{Name:"avatar", Width:128, Height:128, Quality:82, Format:"webp", Fit:"cover"},
+	}
+	if _, err := fromInput(base, Model{}); err == nil {
+		t.Fatal("duplicate preset names must be rejected")
 	}
 }

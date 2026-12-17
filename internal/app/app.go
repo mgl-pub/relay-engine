@@ -15,6 +15,7 @@ import (
 	"github.com/mgl-pub/relay-engine/internal/content"
 	"github.com/mgl-pub/relay-engine/internal/database"
 	"github.com/mgl-pub/relay-engine/internal/filemap"
+	"github.com/mgl-pub/relay-engine/internal/settings"
 )
 
 func Run() error {
@@ -23,7 +24,15 @@ func Run() error {
 	db,err:=database.Open(filepath.Join(dataDir,"relay.db"));if err!=nil{return err}
 	store:=filemap.NewStore(db);snapshot:=config.NewSnapshot()
 	if err=snapshot.Reload(store);err!=nil{return err}
-	contentHandler:=content.NewHandler(snapshot);adminUI:=web.Handler();api:=filemap.NewAPI(store,snapshot)
+	settingsStore := settings.NewStore(db)
+	serviceSettings, err := settingsStore.Get()
+	if err != nil { return fmt.Errorf("load service settings: %w", err) }
+	contentHandler:=content.NewHandler(snapshot)
+	if err = contentHandler.ConfigureCache(time.Duration(serviceSettings.CacheTTLSeconds)*time.Second, serviceSettings.CacheMaxBytes); err != nil {
+		return fmt.Errorf("configure image cache: %w", err)
+	}
+	adminUI:=web.Handler()
+	api:=filemap.NewAPI(store,snapshot,filemap.Options{Settings: settingsStore, Cache: contentHandler})
 	gin.SetMode(env("GIN_MODE",gin.ReleaseMode))
 	r:=gin.New();r.Use(gin.Recovery(),requestLogger())
 	r.GET("/healthz",func(c *gin.Context){c.JSON(http.StatusOK,gin.H{"status":"ok","service":"relay-engine"})})
