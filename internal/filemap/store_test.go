@@ -99,3 +99,31 @@ func TestFromInputRejectsUnsafePathPrefixes(t *testing.T) {
 		if err == nil { t.Errorf("expected path prefix %q to be rejected",prefix) }
 	}
 }
+
+func TestFromInputDefaultsAndValidatesImagePresetsAndFormats(t *testing.T) {
+	base := Input{Name:"images", PathPrefix:"/images/", SourceType:"local", LocalRoot:"/srv/images", ImageEnabled:true}
+	m, err := fromInput(base, Model{})
+	if err != nil { t.Fatal(err) }
+	if len(m.ImageAllowedFormats) != 4 || len(m.ImagePresets) != 3 {
+		t.Fatalf("expected default formats and presets, got formats=%v presets=%v", m.ImageAllowedFormats, m.ImagePresets)
+	}
+	base.ImageAllowedFormats = []string{"jpeg", "gif"}
+	if _, err := fromInput(base, Model{}); err == nil {
+		t.Fatal("unsupported input formats must be rejected")
+	}
+	base.ImageAllowedFormats = []string{"webp", "png"}
+	base.ImagePresets = []ImagePreset{{
+		Name:"avatar", Width:256, Height:256, Quality:82,
+		Format:"webp", Fit:"cover", Position:"smart",
+	}}
+	if _, err := fromInput(base, Model{}); err != nil {
+		t.Fatalf("valid preset and format policy rejected: %v", err)
+	}
+	base.ImagePresets = []ImagePreset{
+		{Name:"avatar", Width:256, Height:256, Quality:82, Format:"webp", Fit:"cover"},
+		{Name:"avatar", Width:128, Height:128, Quality:82, Format:"webp", Fit:"cover"},
+	}
+	if _, err := fromInput(base, Model{}); err == nil {
+		t.Fatal("duplicate preset names must be rejected")
+	}
+}
