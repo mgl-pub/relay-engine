@@ -55,6 +55,14 @@ func NewHandler(s *config.Snapshot) *Handler {
 	return &Handler{snapshot: s, client: client, cache: diskCache, imageSlots: make(chan struct{}, 2)}
 }
 
+// ConfigureCache applies the service-wide cache policy without restarting handlers.
+func (h *Handler) ConfigureCache(ttl time.Duration, maxBytes int64) error {
+	if h.cache == nil {
+		return fmt.Errorf("image cache is not initialized")
+	}
+	return h.cache.Configure(ttl, maxBytes)
+}
+
 func (h *Handler) cacheKey(m filemap.Model, r *http.Request, options imageParams) string {
 	authHash := sha256.Sum256([]byte(cacheCredential(m, r)))
 	return fmt.Sprintf("%d|%s|%s|%s|%s|%d|%d|%d|%s|%s|%d|%t|%t|%d|%d|%d|%d|%t|%t|%x", m.ID, m.BackendURL, m.LocalRoot, r.URL.Path+"|"+r.Header.Get("Accept"), options.Format, options.Width, options.Height, options.Quality, options.Fit, options.Position, options.Rotate, options.Flip, options.Flop, options.CropX, options.CropY, options.CropW, options.CropH, options.Trim, m.ImageStripMetadata, authHash)
