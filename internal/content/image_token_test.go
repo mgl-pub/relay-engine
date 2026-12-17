@@ -152,3 +152,39 @@ func TestParseImageParamsRejectsInvalidAdvancedTransforms(t *testing.T) {
 		}
 	}
 }
+
+func TestParseImageParamsResolvesNamedPreset(t *testing.T) {
+	secret := strings.Repeat("p", 32)
+	m := filemap.Model{
+		ID: 88, ImageEnabled: true, ImageSigningSecret: secret,
+		ImagePresets: []filemap.ImagePreset{{
+			Name: "avatar", Width: 256, Height: 256, Quality: 82,
+			Format: "webp", Fit: "cover", Position: "smart", Rotate: 90,
+		}},
+	}
+	token, err := signImageToken(m.ID, secret, imageTokenPayload{
+		Preset: "avatar", Expires: time.Now().Add(time.Minute).Unix(),
+	})
+	if err != nil { t.Fatal(err) }
+	req := httptest.NewRequest("GET", "/images/source.jpg?t="+token, nil)
+	got, err := parseImageParams(m, req)
+	if err != nil { t.Fatal(err) }
+	if got.Preset != "avatar" || got.Width != 256 || got.Height != 256 ||
+		got.Quality != 82 || got.Format != "webp" || got.Fit != "cover" ||
+		got.Position != "smart" || got.Rotate != 90 {
+		t.Fatalf("unexpected resolved preset: %+v", got)
+	}
+}
+
+func TestParseImageParamsRejectsUnknownPreset(t *testing.T) {
+	secret := strings.Repeat("p", 32)
+	m := filemap.Model{ID: 88, ImageEnabled: true, ImageSigningSecret: secret}
+	token, err := signImageToken(m.ID, secret, imageTokenPayload{
+		Preset: "missing", Expires: time.Now().Add(time.Minute).Unix(),
+	})
+	if err != nil { t.Fatal(err) }
+	req := httptest.NewRequest("GET", "/images/source.jpg?t="+token, nil)
+	if _, err := parseImageParams(m, req); err == nil {
+		t.Fatal("unknown preset must be rejected")
+	}
+}
