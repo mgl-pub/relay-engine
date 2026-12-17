@@ -79,6 +79,10 @@ Allowed values: `f=original|auto|webp|avif|jpeg|png`; `fit=inside|contain|cover|
 
 Use `github.com/mgl-pub/relay-engine/sdk/imageurl` from a trusted Go backend to generate encrypted transformation URLs. The SDK uses the same AES-256-GCM payload format and File Map binding as the server. See [sdk/imageurl/README.md](sdk/imageurl/README.md) for installation and examples. Never expose the signing secret to browsers or mobile clients.
 
+## Future media processing
+
+Video, audio, PDF, and Office processing are not part of the current request path. The recommended architecture is an isolated asynchronous worker pool rather than loading FFmpeg or LibreOffice into the main HTTP process. See [docs/media-processing-assessment.md](docs/media-processing-assessment.md) for the capability and security assessment.
+
 ## Configuration
 
 - `RELAY_LISTEN`: listen address (default `:8080`)
