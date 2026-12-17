@@ -33,6 +33,14 @@ type imageTokenPayload struct {
 	Format string `json:"f,omitempty"`
 	Fit string `json:"fit,omitempty"`
 	Position string `json:"p,omitempty"`
+	Rotate int `json:"r,omitempty"`
+	Flip bool `json:"fl,omitempty"`
+	Flop bool `json:"fo,omitempty"`
+	CropX int `json:"cx,omitempty"`
+	CropY int `json:"cy,omitempty"`
+	CropW int `json:"cw,omitempty"`
+	CropH int `json:"ch,omitempty"`
+	Trim bool `json:"tr,omitempty"`
 	Expires int64 `json:"e"`
 }
 
