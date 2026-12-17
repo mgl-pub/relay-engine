@@ -338,28 +338,9 @@ func (h *Handler) transform(w http.ResponseWriter, r *http.Request, data []byte,
 	default:
 		http.Error(w, "unsupported source image format", http.StatusUnsupportedMediaType); return
 	}
-	meta, metaErr := bimg.Metadata(data)
-	if metaErr != nil || meta.Size.Width <= 0 || meta.Size.Height <= 0 || int64(meta.Size.Width)*int64(meta.Size.Height) > 40_000_000 {
-		http.Error(w, "unsupported or oversized image", http.StatusUnprocessableEntity); return
-	}
-	sourceWidth, sourceHeight := meta.Size.Width, meta.Size.Height
-	if imageOptions.Rotate == 90 || imageOptions.Rotate == 270 {
-		sourceWidth, sourceHeight = sourceHeight, sourceWidth
-	}
-	if imageOptions.CropW > 0 {
-		if imageOptions.CropX+imageOptions.CropW > sourceWidth || imageOptions.CropY+imageOptions.CropH > sourceHeight {
-			http.Error(w, "crop rectangle exceeds source image bounds", http.StatusBadRequest)
-			return
-		}
-		sourceWidth, sourceHeight = imageOptions.CropW, imageOptions.CropH
-	}
-	outWidth, outHeight := estimateOutputSize(sourceWidth, sourceHeight, width, height, fit)
-	if outWidth <= 0 || outHeight <= 0 || outWidth > 8192 || outHeight > 8192 || int64(outWidth)*int64(outHeight) > 40_000_000 {
-		http.NotFound(w, r); return
-	}
-	// Apply orientation and an explicit source-coordinate crop before resizing.
-	// This keeps crop coordinates stable and independent of output dimensions.
-	if imageOptions.Rotate != 0 || imageOptions.Flip || imageOptions.Flop || imageOptions.CropW > 0 {
+	// Normalize EXIF orientation and explicit orientation transforms before
+	// validating or applying source-coordinate crop rectangles.
+	if imageOptions.Rotate != 0 || imageOptions.Flip || imageOptions.Flop {
 		oriented, processErr := bimg.NewImage(data).Process(bimg.Options{
 			Rotate: bimg.Angle(imageOptions.Rotate),
 			Flip: imageOptions.Flip,
@@ -371,18 +352,37 @@ func (h *Handler) transform(w http.ResponseWriter, r *http.Request, data []byte,
 			return
 		}
 		data = oriented
-		if imageOptions.CropW > 0 {
-			cropped, cropErr := bimg.NewImage(data).Process(bimg.Options{
-				Left: imageOptions.CropX, Top: imageOptions.CropY,
-				AreaWidth: imageOptions.CropW, AreaHeight: imageOptions.CropH,
-				StripMetadata: m.ImageStripMetadata,
-			})
-			if cropErr != nil {
-				http.Error(w, "image crop failed", http.StatusUnprocessableEntity)
-				return
-			}
-			data = cropped
+	}
+	meta, metaErr := bimg.Metadata(data)
+	if metaErr != nil || meta.Size.Width <= 0 || meta.Size.Height <= 0 ||
+		meta.Size.Width > 8192 || meta.Size.Height > 8192 ||
+		int64(meta.Size.Width)*int64(meta.Size.Height) > 40_000_000 {
+		http.Error(w, "unsupported or oversized image", http.StatusUnprocessableEntity)
+		return
+	}
+	sourceWidth, sourceHeight := meta.Size.Width, meta.Size.Height
+	if imageOptions.CropW > 0 {
+		if imageOptions.CropX+imageOptions.CropW > sourceWidth || imageOptions.CropY+imageOptions.CropH > sourceHeight {
+			http.Error(w, "crop rectangle exceeds source image bounds", http.StatusBadRequest)
+			return
 		}
+		cropped, cropErr := bimg.NewImage(data).Process(bimg.Options{
+			Left: imageOptions.CropX, Top: imageOptions.CropY,
+			AreaWidth: imageOptions.CropW, AreaHeight: imageOptions.CropH,
+			StripMetadata: m.ImageStripMetadata,
+		})
+		if cropErr != nil {
+			http.Error(w, "image crop failed", http.StatusUnprocessableEntity)
+			return
+		}
+		data = cropped
+		sourceWidth, sourceHeight = imageOptions.CropW, imageOptions.CropH
+	}
+	outWidth, outHeight := estimateOutputSize(sourceWidth, sourceHeight, width, height, fit)
+	if outWidth <= 0 || outHeight <= 0 || outWidth > 8192 || outHeight > 8192 ||
+		int64(outWidth)*int64(outHeight) > 40_000_000 {
+		http.NotFound(w, r)
+		return
 	}
 	opts := bimg.Options{Width: width, Height: height, Quality: quality, Gravity: gravity, StripMetadata: m.ImageStripMetadata, Trim: imageOptions.Trim}
 	switch fit {
