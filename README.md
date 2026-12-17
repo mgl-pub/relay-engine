@@ -46,7 +46,7 @@ A File Map such as `/images/` maps to an HTTP backend or a local directory. Its 
 Optional transformations use one opaque encrypted token:
 - `?t=<opaque-base64url-token>`
 
-The encrypted payload is JSON with optional fields `w` (width), `h` (height), `q` (quality), `f` (format), `fit`, `p` (crop position), and required `e` (Unix expiry). Tokens use AES-256-GCM with a key derived from the File Map's image signing secret and the File Map ID as authenticated associated data. They are opaque, bound to one File Map, expire within 30 days, and cannot be modified without detection. Keep the encryption secret on your application server; never ship it to browsers. Generate one with `openssl rand -hex 32` and use the same secret in the File Map and your application backend. Raw `w`, `h`, `q`, `format`, `fit`, and `position` query parameters are rejected.
+The encrypted payload is JSON with optional fields `w` (width), `h` (height), `q` (quality), `f` (format), `fit`, `p` (crop position), `r` (rotation), `fl` (flip), `fo` (flop), `cx/cy/cw/ch` (manual crop rectangle), `tr` (trim), and required `e` (Unix expiry). Tokens use AES-256-GCM with a key derived from the File Map's image signing secret and the File Map ID as authenticated associated data. They are opaque, bound to one File Map, expire within 30 days, and cannot be modified without detection. Keep the encryption secret on your application server; never ship it to browsers. Generate one with `openssl rand -hex 32` and use the same secret in the File Map and your application backend. Raw `w`, `h`, `q`, `format`, `fit`, and `position` query parameters are rejected.
 
 Example Go token creation (run only in your application backend):
 
@@ -73,7 +73,11 @@ imageURL := baseURL + "/images/avatar.jpg?t=" + token
 
 The expiry must be a Unix timestamp in the future and no more than 30 days away.
 
-Allowed values: `f=original|auto|webp|avif|jpeg|png`; `fit=inside|contain|cover|fill|outside`; `p=center|top|right|bottom|left|smart`. Requested resize dimensions are limited to 4096 pixels per side and 16 megapixels total. Source and processed images are limited to 8192 pixels per side, 40 megapixels, and 32 MiB. EXIF/GPS metadata stripping is enabled by default for transformed outputs and can be configured per File Map.
+Allowed values: `f=original|auto|webp|avif|jpeg|png`; `fit=inside|contain|cover|fill|outside`; `p=center|top|right|bottom|left|smart`; `r=0|90|180|270`. Manual crop coordinates are measured in source pixels after orientation has been applied; `cw` and `ch` must be positive and the crop rectangle must fit within the source image. `tr=true` trims the image to its non-background bounds. Requested resize dimensions are limited to 4096 pixels per side and 16 megapixels total. Source and processed images are limited to 8192 pixels per side, 40 megapixels, and 32 MiB. EXIF/GPS metadata stripping is enabled by default for transformed outputs and can be configured per File Map.
+
+## Go SDK
+
+Use `github.com/mgl-pub/relay-engine/sdk/imageurl` from a trusted Go backend to generate encrypted transformation URLs. The SDK uses the same AES-256-GCM payload format and File Map binding as the server. See [sdk/imageurl/README.md](sdk/imageurl/README.md) for installation and examples. Never expose the signing secret to browsers or mobile clients.
 
 ## Configuration
 
@@ -88,7 +92,7 @@ Allowed values: `f=original|auto|webp|avif|jpeg|png`; `fit=inside|contain|cover|
 - Remote authentication expects JSON `{ "authenticated": true, "subject": "..." }` and fails closed.
 - Remote auth and backend URLs are administrator-configured; deploy behind a trusted network boundary and do not expose the management API publicly.
 - Configure Nginx to route only content paths requiring Relay Engine processing to this service.
-- The first MVP focuses on image transformation; video, audio, document processing, distributed cache, and fine-grained authorization are not implemented yet.
+- The first release focuses on image transformation; video, audio, document processing, distributed cache, and fine-grained authorization are not implemented yet.
 
 ## Development
 
