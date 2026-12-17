@@ -147,7 +147,7 @@ func parseImageParams(m filemap.Model, r *http.Request) (imageParams, error) {
 	if cropRequested && (payload.CropX+payload.CropW > 8192 || payload.CropY+payload.CropH > 8192) {
 		return params, errors.New("crop rectangle exceeds the supported image bounds")
 	}
-	if (params.Fit == "cover" || params.Fit == "fill") && (payload.Width == 0 || payload.Height == 0) {
+	if (params.Fit == "cover" || params.Fit == "fill") && (params.Width == 0 || params.Height == 0) {
 		return params, errors.New("cover and fill require width and height")
 	}
 	if params.Position != "" && params.Fit != "cover" { return params, errors.New("crop position requires cover fit") }
