@@ -19,6 +19,7 @@ type Disk struct {
 	ttl time.Duration
 	maxBytes int64
 	mu sync.Mutex
+	configMu sync.RWMutex
 	writes atomic.Uint64
 }
 
@@ -38,7 +39,10 @@ func (d *Disk) Get(key string) ([]byte, bool) {
 	name := d.filename(key)
 	info, err := os.Stat(name)
 	if err != nil { return nil, false }
-	if time.Since(info.ModTime()) > d.ttl {
+	d.configMu.RLock()
+	ttl := d.ttl
+	d.configMu.RUnlock()
+	if time.Since(info.ModTime()) > ttl {
 		_ = os.Remove(name)
 		return nil, false
 	}
@@ -48,7 +52,10 @@ func (d *Disk) Get(key string) ([]byte, bool) {
 }
 
 func (d *Disk) Set(key string, data []byte) error {
-	if len(data) == 0 || int64(len(data)) > d.maxBytes { return nil }
+	d.configMu.RLock()
+	maxBytes := d.maxBytes
+	d.configMu.RUnlock()
+	if len(data) == 0 || int64(len(data)) > maxBytes { return nil }
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	name := d.filename(key)
@@ -65,6 +72,9 @@ func (d *Disk) Set(key string, data []byte) error {
 }
 
 func (d *Disk) pruneLocked() {
+	d.configMu.RLock()
+	ttl, maxBytes := d.ttl, d.maxBytes
+	d.configMu.RUnlock()
 	entries, err := os.ReadDir(d.dir)
 	if err != nil { return }
 	type item struct { name string; size int64; mod time.Time }
@@ -74,18 +84,37 @@ func (d *Disk) pruneLocked() {
 		if entry.IsDir() { continue }
 		info, err := entry.Info()
 		if err != nil { continue }
-		if time.Since(info.ModTime()) > d.ttl {
+		if time.Since(info.ModTime()) > ttl {
 			_ = os.Remove(filepath.Join(d.dir, entry.Name()))
 			continue
 		}
 		items = append(items, item{name:entry.Name(),size:info.Size(),mod:info.ModTime()})
 		total += info.Size()
 	}
-	if total <= d.maxBytes { return }
+	if total <= maxBytes { return }
 	sort.Slice(items, func(i,j int) bool { return items[i].mod.Before(items[j].mod) })
 	for _, it := range items {
-		if total <= d.maxBytes { break }
+		if total <= maxBytes { break }
 		_ = os.Remove(filepath.Join(d.dir,it.name))
 		total -= it.size
 	}
+}
+
+
+// Configure updates the cache policy atomically and immediately prunes entries
+// that exceed the new TTL or capacity.
+func (d *Disk) Configure(ttl time.Duration, maxBytes int64) error {
+	if ttl < time.Minute || ttl > 30*24*time.Hour {
+		return errors.New("cache TTL must be between 1 minute and 30 days")
+	}
+	if maxBytes < 16<<20 || maxBytes > 1<<40 {
+		return errors.New("cache capacity must be between 16 MiB and 1 TiB")
+	}
+	d.mu.Lock()
+	d.configMu.Lock()
+	d.ttl, d.maxBytes = ttl, maxBytes
+	d.configMu.Unlock()
+	d.pruneLocked()
+	d.mu.Unlock()
+	return nil
 }
