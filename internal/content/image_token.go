@@ -125,15 +125,11 @@ func parseImageParams(m filemap.Model, r *http.Request) (imageParams, error) {
 		payload.CropX > 8192 || payload.CropY > 8192 || payload.CropW > 8192 || payload.CropH > 8192 {
 		return params, errors.New("crop rectangle is out of range")
 	}
-	cropFields := 0
-	for _, value := range []int{payload.CropX, payload.CropY, payload.CropW, payload.CropH} {
-		if value > 0 { cropFields++ }
+	cropRequested := payload.CropX != 0 || payload.CropY != 0 || payload.CropW != 0 || payload.CropH != 0
+	if cropRequested && (payload.CropW == 0 || payload.CropH == 0) {
+		return params, errors.New("manual crop requires positive cw and ch")
 	}
-	if cropFields != 0 && cropFields != 4 {
-		return params, errors.New("manual crop requires cx, cy, cw, and ch")
-	}
-	if cropFields == 4 && (payload.CropW == 0 || payload.CropH == 0 ||
-		payload.CropX+payload.CropW > 8192 || payload.CropY+payload.CropH > 8192) {
+	if cropRequested && (payload.CropX+payload.CropW > 8192 || payload.CropY+payload.CropH > 8192) {
 		return params, errors.New("crop rectangle exceeds the supported image bounds")
 	}
 	if (params.Fit == "cover" || params.Fit == "fill") && (payload.Width == 0 || payload.Height == 0) {
