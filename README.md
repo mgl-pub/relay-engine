@@ -12,7 +12,8 @@ Relay Engine is not a general-purpose reverse proxy, web server, or object stora
 - Credential extraction from Authorization Bearer, a configurable HTTP header, or a configurable cookie
 - Image transformation through system libvips (via bimg)
 - SQLite-backed configuration with atomic in-memory runtime snapshots
-- Bounded disk cache for transformed image responses (1-hour TTL, 512 MiB cap)
+- Runtime-configurable bounded disk cache for transformed image responses (TTL and capacity managed in the UI)
+- Per-File Map source image format allowlists and named transformation presets (avatar, thumbnail, card)
 - Docker deployment
 
 ## Architecture
@@ -77,7 +78,7 @@ Allowed values: `f=original|auto|webp|avif|jpeg|png`; `fit=inside|contain|cover|
 
 ## Go SDK
 
-Use `github.com/mgl-pub/relay-engine/sdk/imageurl` from a trusted Go backend to generate encrypted transformation URLs. The SDK uses the same AES-256-GCM payload format and File Map binding as the server. See [sdk/imageurl/README.md](sdk/imageurl/README.md) for installation and examples. Never expose the signing secret to browsers or mobile clients.
+Use `github.com/mgl-pub/relay-engine/sdk/imageurl` from a trusted Go backend to generate encrypted transformation URLs, including named presets. The SDK uses the same AES-256-GCM payload format and File Map binding as the server. See [sdk/imageurl/README.md](sdk/imageurl/README.md) for installation and examples. Never expose the signing secret to browsers or mobile clients.
 
 ## Future media processing
 
@@ -89,6 +90,8 @@ Video, audio, PDF, and Office processing are not part of the current request pat
 - `RELAY_DATA_DIR`: persistent data directory (default `./data`)
 - `RELAY_CACHE_DIR`: derived image cache directory (default `./data/cache`); cache data is safe to delete
 - `RELAY_ADMIN_TOKEN`: required bearer token for the management API
+
+The management UI's **服务设置** page controls the service-wide image cache TTL (1 minute–30 days) and capacity (16 MiB–1 TiB). Changes are persisted in SQLite, applied immediately, and pruned against the new policy. Each File Map's image settings also include a source-format allowlist and editable named presets. The default allowed source formats are JPEG, PNG, WebP, and AVIF.
 
 ## Important MVP limitations
 
