@@ -33,6 +33,7 @@ type imageTokenPayload struct {
 	Format string `json:"f,omitempty"`
 	Fit string `json:"fit,omitempty"`
 	Position string `json:"p,omitempty"`
+	Preset string `json:"preset,omitempty"`
 	Rotate int `json:"r,omitempty"`
 	Flip bool `json:"fl,omitempty"`
 	Flop bool `json:"fo,omitempty"`
@@ -51,6 +52,7 @@ type imageParams struct {
 	Format string
 	Fit string
 	Position string
+	Preset string
 	Rotate int
 	Flip bool
 	Flop bool
@@ -104,6 +106,19 @@ func parseImageParams(m filemap.Model, r *http.Request) (imageParams, error) {
 		int64(payload.Width)*int64(payload.Height) > 16_000_000 || payload.Quality < 0 || payload.Quality > 100 {
 		return params, errors.New("image token parameters out of range")
 	}
+	if payload.Preset != "" {
+		found := false
+		for _, preset := range m.ImagePresets {
+			if preset.Name != payload.Preset { continue }
+			params.Width, params.Height = preset.Width, preset.Height
+			params.Quality, params.Format = preset.Quality, preset.Format
+			params.Fit, params.Position = preset.Fit, preset.Position
+			params.Rotate, params.Flip, params.Flop, params.Trim = preset.Rotate, preset.Flip, preset.Flop, preset.Trim
+			found = true
+			break
+		}
+		if !found { return params, errors.New("unknown image preset") }
+	}
 	if payload.Format != "" {
 		switch payload.Format { case "original", "auto", "webp", "avif", "jpeg", "png": default: return params, errors.New("unsupported image format") }
 		params.Format = payload.Format
@@ -136,11 +151,15 @@ func parseImageParams(m filemap.Model, r *http.Request) (imageParams, error) {
 		return params, errors.New("cover and fill require width and height")
 	}
 	if params.Position != "" && params.Fit != "cover" { return params, errors.New("crop position requires cover fit") }
-	params.Width, params.Height = payload.Width, payload.Height
+	if payload.Width != 0 { params.Width = payload.Width }
+	if payload.Height != 0 { params.Height = payload.Height }
 	if payload.Quality != 0 { params.Quality = payload.Quality }
-	params.Rotate, params.Flip, params.Flop = payload.Rotate, payload.Flip, payload.Flop
+	if payload.Rotate != 0 { params.Rotate = payload.Rotate }
+	params.Flip = params.Flip || payload.Flip
+	params.Flop = params.Flop || payload.Flop
 	params.CropX, params.CropY, params.CropW, params.CropH = payload.CropX, payload.CropY, payload.CropW, payload.CropH
-	params.Trim = payload.Trim
+	params.Trim = params.Trim || payload.Trim
+	params.Preset = payload.Preset
 	params.Requested = true
 	params.Expires = payload.Expires
 	return params, nil
