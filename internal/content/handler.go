@@ -65,7 +65,7 @@ func (h *Handler) ConfigureCache(ttl time.Duration, maxBytes int64) error {
 
 func (h *Handler) cacheKey(m filemap.Model, r *http.Request, options imageParams) string {
 	authHash := sha256.Sum256([]byte(cacheCredential(m, r)))
-	return fmt.Sprintf("%d|%s|%s|%s|%s|%d|%d|%d|%s|%s|%d|%t|%t|%d|%d|%d|%d|%t|%t|%x", m.ID, m.BackendURL, m.LocalRoot, r.URL.Path+"|"+r.Header.Get("Accept"), options.Format, options.Width, options.Height, options.Quality, options.Fit, options.Position, options.Rotate, options.Flip, options.Flop, options.CropX, options.CropY, options.CropW, options.CropH, options.Trim, m.ImageStripMetadata, authHash)
+	return fmt.Sprintf("%d|%s|%s|%s|%s|%d|%d|%d|%s|%s|%d|%t|%t|%d|%d|%d|%d|%t|%t|%s|%x", m.ID, m.BackendURL, m.LocalRoot, r.URL.Path+"|"+r.Header.Get("Accept"), options.Format, options.Width, options.Height, options.Quality, options.Fit, options.Position, options.Rotate, options.Flip, options.Flop, options.CropX, options.CropY, options.CropW, options.CropH, options.Trim, m.ImageStripMetadata, strings.Join(m.ImageAllowedFormats, ","), authHash)
 }
 
 func cacheCredential(m filemap.Model, r *http.Request) string {
