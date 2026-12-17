@@ -110,3 +110,81 @@ func TestImageMaxAgeNeverOutlivesToken(t *testing.T) {
 		t.Fatalf("got max-age %d, want 0", got)
 	}
 }
+
+
+func TestParseImageParamsSupportsAdvancedTransforms(t *testing.T) {
+	secret := strings.Repeat("z", 32)
+	m := filemap.Model{ID: 77, ImageEnabled: true, ImageSigningSecret: secret}
+	token, err := signImageToken(m.ID, secret, imageTokenPayload{
+		Rotate: 90, Flip: true, Flop: true,
+		CropX: 12, CropY: 24, CropW: 640, CropH: 480,
+		Trim: true, Expires: time.Now().Add(time.Minute).Unix(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("GET", "/images/source.jpg?t="+token, nil)
+	got, err := parseImageParams(m, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Rotate != 90 || !got.Flip || !got.Flop || got.CropX != 12 ||
+		got.CropY != 24 || got.CropW != 640 || got.CropH != 480 || !got.Trim {
+		t.Fatalf("advanced transform payload mismatch: %+v", got)
+	}
+}
+
+func TestParseImageParamsRejectsInvalidAdvancedTransforms(t *testing.T) {
+	secret := strings.Repeat("z", 32)
+	m := filemap.Model{ID: 77, ImageEnabled: true, ImageSigningSecret: secret}
+	for _, payload := range []imageTokenPayload{
+		{Rotate: 45, Expires: time.Now().Add(time.Minute).Unix()},
+		{CropX: 10, CropY: 10, CropW: 100, Expires: time.Now().Add(time.Minute).Unix()},
+		{CropX: 8190, CropY: 0, CropW: 10, CropH: 10, Expires: time.Now().Add(time.Minute).Unix()},
+	} {
+		token, err := signImageToken(m.ID, secret, payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest("GET", "/images/source.jpg?t="+token, nil)
+		if _, err := parseImageParams(m, req); err == nil {
+			t.Errorf("expected invalid transform to be rejected: %+v", payload)
+		}
+	}
+}
+
+func TestParseImageParamsResolvesNamedPreset(t *testing.T) {
+	secret := strings.Repeat("p", 32)
+	m := filemap.Model{
+		ID: 88, ImageEnabled: true, ImageSigningSecret: secret,
+		ImagePresets: []filemap.ImagePreset{{
+			Name: "avatar", Width: 256, Height: 256, Quality: 82,
+			Format: "webp", Fit: "cover", Position: "smart", Rotate: 90,
+		}},
+	}
+	token, err := signImageToken(m.ID, secret, imageTokenPayload{
+		Preset: "avatar", Expires: time.Now().Add(time.Minute).Unix(),
+	})
+	if err != nil { t.Fatal(err) }
+	req := httptest.NewRequest("GET", "/images/source.jpg?t="+token, nil)
+	got, err := parseImageParams(m, req)
+	if err != nil { t.Fatal(err) }
+	if got.Preset != "avatar" || got.Width != 256 || got.Height != 256 ||
+		got.Quality != 82 || got.Format != "webp" || got.Fit != "cover" ||
+		got.Position != "smart" || got.Rotate != 90 {
+		t.Fatalf("unexpected resolved preset: %+v", got)
+	}
+}
+
+func TestParseImageParamsRejectsUnknownPreset(t *testing.T) {
+	secret := strings.Repeat("p", 32)
+	m := filemap.Model{ID: 88, ImageEnabled: true, ImageSigningSecret: secret}
+	token, err := signImageToken(m.ID, secret, imageTokenPayload{
+		Preset: "missing", Expires: time.Now().Add(time.Minute).Unix(),
+	})
+	if err != nil { t.Fatal(err) }
+	req := httptest.NewRequest("GET", "/images/source.jpg?t="+token, nil)
+	if _, err := parseImageParams(m, req); err == nil {
+		t.Fatal("unknown preset must be rejected")
+	}
+}

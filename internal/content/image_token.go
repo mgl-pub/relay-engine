@@ -33,6 +33,15 @@ type imageTokenPayload struct {
 	Format string `json:"f,omitempty"`
 	Fit string `json:"fit,omitempty"`
 	Position string `json:"p,omitempty"`
+	Preset string `json:"preset,omitempty"`
+	Rotate int `json:"r,omitempty"`
+	Flip bool `json:"fl,omitempty"`
+	Flop bool `json:"fo,omitempty"`
+	CropX int `json:"cx,omitempty"`
+	CropY int `json:"cy,omitempty"`
+	CropW int `json:"cw,omitempty"`
+	CropH int `json:"ch,omitempty"`
+	Trim bool `json:"tr,omitempty"`
 	Expires int64 `json:"e"`
 }
 
@@ -43,6 +52,15 @@ type imageParams struct {
 	Format string
 	Fit string
 	Position string
+	Preset string
+	Rotate int
+	Flip bool
+	Flop bool
+	CropX int
+	CropY int
+	CropW int
+	CropH int
+	Trim bool
 	Requested bool
 	Expires int64
 }
@@ -88,6 +106,21 @@ func parseImageParams(m filemap.Model, r *http.Request) (imageParams, error) {
 		int64(payload.Width)*int64(payload.Height) > 16_000_000 || payload.Quality < 0 || payload.Quality > 100 {
 		return params, errors.New("image token parameters out of range")
 	}
+	if payload.Preset != "" {
+		found := false
+		for _, preset := range m.ImagePresets {
+			if preset.Name != payload.Preset { continue }
+			params.Width, params.Height = preset.Width, preset.Height
+			params.Quality, params.Format = preset.Quality, preset.Format
+			params.Fit, params.Position = preset.Fit, preset.Position
+			params.Rotate, params.Flip, params.Flop, params.Trim = preset.Rotate, preset.Flip, preset.Flop, preset.Trim
+			found = true
+			break
+		}
+		if !found { return params, errors.New("unknown image preset") }
+	}
+	if payload.Width != 0 { params.Width = payload.Width }
+	if payload.Height != 0 { params.Height = payload.Height }
 	if payload.Format != "" {
 		switch payload.Format { case "original", "auto", "webp", "avif", "jpeg", "png": default: return params, errors.New("unsupported image format") }
 		params.Format = payload.Format
@@ -100,12 +133,33 @@ func parseImageParams(m filemap.Model, r *http.Request) (imageParams, error) {
 		switch payload.Position { case "center", "top", "right", "bottom", "left", "smart": default: return params, errors.New("unsupported crop position") }
 		params.Position = payload.Position
 	}
-	if (params.Fit == "cover" || params.Fit == "fill") && (payload.Width == 0 || payload.Height == 0) {
+	switch payload.Rotate {
+	case 0, 90, 180, 270:
+	default:
+		return params, errors.New("rotation must be 0, 90, 180, or 270")
+	}
+	if payload.CropX < 0 || payload.CropY < 0 || payload.CropW < 0 || payload.CropH < 0 ||
+		payload.CropX > 8192 || payload.CropY > 8192 || payload.CropW > 8192 || payload.CropH > 8192 {
+		return params, errors.New("crop rectangle is out of range")
+	}
+	cropRequested := payload.CropX != 0 || payload.CropY != 0 || payload.CropW != 0 || payload.CropH != 0
+	if cropRequested && (payload.CropW == 0 || payload.CropH == 0) {
+		return params, errors.New("manual crop requires positive cw and ch")
+	}
+	if cropRequested && (payload.CropX+payload.CropW > 8192 || payload.CropY+payload.CropH > 8192) {
+		return params, errors.New("crop rectangle exceeds the supported image bounds")
+	}
+	if (params.Fit == "cover" || params.Fit == "fill") && (params.Width == 0 || params.Height == 0) {
 		return params, errors.New("cover and fill require width and height")
 	}
 	if params.Position != "" && params.Fit != "cover" { return params, errors.New("crop position requires cover fit") }
-	params.Width, params.Height = payload.Width, payload.Height
 	if payload.Quality != 0 { params.Quality = payload.Quality }
+	if payload.Rotate != 0 { params.Rotate = payload.Rotate }
+	params.Flip = params.Flip || payload.Flip
+	params.Flop = params.Flop || payload.Flop
+	params.CropX, params.CropY, params.CropW, params.CropH = payload.CropX, payload.CropY, payload.CropW, payload.CropH
+	params.Trim = params.Trim || payload.Trim
+	params.Preset = payload.Preset
 	params.Requested = true
 	params.Expires = payload.Expires
 	return params, nil

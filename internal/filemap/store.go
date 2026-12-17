@@ -34,6 +34,20 @@ func fromInput(in Input,old Model)(Model,error){
 	m.ImageQuality=in.ImageQuality;if m.ImageQuality==0{m.ImageQuality=82}
 	if len(in.ImageSigningSecret)>128{return m,errors.New("image_signing_secret exceeds 128 characters")};if in.ImageSigningSecret!=""&&len(in.ImageSigningSecret)<32{return m,errors.New("image_signing_secret must be at least 32 characters")};if in.ImageSigningSecret!=""{m.ImageSigningSecret=in.ImageSigningSecret}
 	if in.ImageStripMetadata != nil { m.ImageStripMetadata = *in.ImageStripMetadata } else if old.ID == 0 { m.ImageStripMetadata = true }
+	if in.ImageAllowedFormats != nil {
+		allowed, err := validateImageAllowedFormats(in.ImageAllowedFormats)
+		if err != nil { return m, err }
+		m.ImageAllowedFormats = allowed
+	} else if old.ID == 0 {
+		m.ImageAllowedFormats = DefaultImageAllowedFormats()
+	}
+	if in.ImagePresets != nil {
+		presets, err := validateImagePresets(in.ImagePresets)
+		if err != nil { return m, err }
+		m.ImagePresets = presets
+	} else if old.ID == 0 {
+		m.ImagePresets = DefaultImagePresets()
+	}
 	if m.ImageQuality<1||m.ImageQuality>100{return m,errors.New("image_quality must be between 1 and 100")}
 	switch m.ImageFormat{case "original","auto","webp","avif","jpeg","png":default:return m,errors.New("image_format must be original, auto, webp, avif, jpeg, or png") }
 	if len(m.TokenHeader)>128||len(m.TokenCookie)>128{return m,errors.New("token header or cookie name exceeds 128 characters")}
@@ -97,4 +111,53 @@ func validHTTPToken(value string) bool {
 		return false
 	}
 	return true
+}
+
+func validateImageAllowedFormats(values []string) ([]string, error) {
+	if len(values) == 0 || len(values) > 4 {
+		return nil, errors.New("image_allowed_formats must contain between 1 and 4 formats")
+	}
+	seen := make(map[string]bool, len(values))
+	result := make([]string, 0, len(values))
+	for _, raw := range values {
+		value := strings.ToLower(strings.TrimSpace(raw))
+		switch value {
+		case "jpeg", "png", "webp", "avif":
+		default:
+			return nil, errors.New("image_allowed_formats supports only jpeg, png, webp, and avif")
+		}
+		if seen[value] { return nil, errors.New("image_allowed_formats contains a duplicate") }
+		seen[value] = true
+		result = append(result, value)
+	}
+	return result, nil
+}
+
+func validateImagePresets(values []ImagePreset) ([]ImagePreset, error) {
+	if len(values) > 32 { return nil, errors.New("image_presets cannot contain more than 32 presets") }
+	seen := make(map[string]bool, len(values))
+	result := make([]ImagePreset, 0, len(values))
+	for _, preset := range values {
+		preset.Name = strings.ToLower(strings.TrimSpace(preset.Name))
+		if preset.Name == "" || len(preset.Name) > 40 { return nil, errors.New("image preset name must contain 1 to 40 characters") }
+		for _, r := range preset.Name {
+			if !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' || r == '_') {
+				return nil, errors.New("image preset names may contain lowercase letters, numbers, hyphens, and underscores")
+			}
+		}
+		if seen[preset.Name] { return nil, errors.New("image preset names must be unique") }
+		seen[preset.Name] = true
+		if preset.Width < 1 || preset.Height < 1 || preset.Width > 4096 || preset.Height > 4096 ||
+			int64(preset.Width)*int64(preset.Height) > 16_000_000 {
+			return nil, errors.New("image preset dimensions exceed the 4096px / 16MP limit")
+		}
+		if preset.Quality < 1 || preset.Quality > 100 { return nil, errors.New("image preset quality must be between 1 and 100") }
+		switch preset.Format { case "original", "auto", "webp", "avif", "jpeg", "png": default: return nil, errors.New("image preset has an unsupported output format") }
+		switch preset.Fit { case "inside", "contain", "cover", "fill", "outside": default: return nil, errors.New("image preset has an unsupported fit mode") }
+		switch preset.Position { case "", "center", "top", "right", "bottom", "left", "smart": default: return nil, errors.New("image preset has an unsupported crop position") }
+		if preset.Position != "" && preset.Fit != "cover" { return nil, errors.New("image preset position requires cover fit") }
+		switch preset.Rotate { case 0, 90, 180, 270: default: return nil, errors.New("image preset rotation must be 0, 90, 180, or 270") }
+		result = append(result, preset)
+	}
+	return result, nil
 }

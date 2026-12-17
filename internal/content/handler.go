@@ -55,9 +55,17 @@ func NewHandler(s *config.Snapshot) *Handler {
 	return &Handler{snapshot: s, client: client, cache: diskCache, imageSlots: make(chan struct{}, 2)}
 }
 
+// ConfigureCache applies the service-wide cache policy without restarting handlers.
+func (h *Handler) ConfigureCache(ttl time.Duration, maxBytes int64) error {
+	if h.cache == nil {
+		return fmt.Errorf("image cache is not initialized")
+	}
+	return h.cache.Configure(ttl, maxBytes)
+}
+
 func (h *Handler) cacheKey(m filemap.Model, r *http.Request, options imageParams) string {
 	authHash := sha256.Sum256([]byte(cacheCredential(m, r)))
-	return fmt.Sprintf("%d|%s|%s|%s|%s|%d|%d|%d|%s|%s|%s|%t|%x", m.ID, m.BackendURL, m.LocalRoot, r.URL.Path+"|"+r.Header.Get("Accept"), options.Format, options.Width, options.Height, options.Quality, options.Fit, options.Position, m.ImageFormat, m.ImageStripMetadata, authHash)
+	return fmt.Sprintf("%d|%s|%s|%s|%s|%d|%d|%d|%s|%s|%d|%t|%t|%d|%d|%d|%d|%t|%t|%s|%x", m.ID, m.BackendURL, m.LocalRoot, r.URL.Path+"|"+r.Header.Get("Accept"), options.Format, options.Width, options.Height, options.Quality, options.Fit, options.Position, options.Rotate, options.Flip, options.Flop, options.CropX, options.CropY, options.CropW, options.CropH, options.Trim, m.ImageStripMetadata, strings.Join(m.ImageAllowedFormats, ","), authHash)
 }
 
 func cacheCredential(m filemap.Model, r *http.Request) string {
@@ -333,20 +341,58 @@ func (h *Handler) transform(w http.ResponseWriter, r *http.Request, data []byte,
 		return
 	}
 	sourceType := bimg.DetermineImageType(data)
-	switch bimg.ImageTypeName(sourceType) {
-	case "jpeg", "png", "webp", "avif":
-	default:
-		http.Error(w, "unsupported source image format", http.StatusUnsupportedMediaType); return
+	sourceFormat := bimg.ImageTypeName(sourceType)
+	if !isAllowedSourceFormat(sourceFormat, m.ImageAllowedFormats) {
+		http.Error(w, "unsupported source image format", http.StatusUnsupportedMediaType)
+		return
+	}
+	// Normalize EXIF orientation and explicit orientation transforms before
+	// validating or applying source-coordinate crop rectangles.
+	if imageOptions.Rotate != 0 || imageOptions.Flip || imageOptions.Flop {
+		oriented, processErr := bimg.NewImage(data).Process(bimg.Options{
+			Rotate: bimg.Angle(imageOptions.Rotate),
+			Flip: imageOptions.Flip,
+			Flop: imageOptions.Flop,
+			StripMetadata: m.ImageStripMetadata,
+		})
+		if processErr != nil {
+			http.Error(w, "image orientation failed", http.StatusUnprocessableEntity)
+			return
+		}
+		data = oriented
 	}
 	meta, metaErr := bimg.Metadata(data)
-	if metaErr != nil || meta.Size.Width <= 0 || meta.Size.Height <= 0 || int64(meta.Size.Width)*int64(meta.Size.Height) > 40_000_000 {
-		http.Error(w, "unsupported or oversized image", http.StatusUnprocessableEntity); return
+	if metaErr != nil || meta.Size.Width <= 0 || meta.Size.Height <= 0 ||
+		meta.Size.Width > 8192 || meta.Size.Height > 8192 ||
+		int64(meta.Size.Width)*int64(meta.Size.Height) > 40_000_000 {
+		http.Error(w, "unsupported or oversized image", http.StatusUnprocessableEntity)
+		return
 	}
-	outWidth, outHeight := estimateOutputSize(meta.Size.Width, meta.Size.Height, width, height, fit)
-	if outWidth <= 0 || outHeight <= 0 || outWidth > 8192 || outHeight > 8192 || int64(outWidth)*int64(outHeight) > 40_000_000 {
-		http.NotFound(w, r); return
+	sourceWidth, sourceHeight := meta.Size.Width, meta.Size.Height
+	if imageOptions.CropW > 0 {
+		if imageOptions.CropX+imageOptions.CropW > sourceWidth || imageOptions.CropY+imageOptions.CropH > sourceHeight {
+			http.Error(w, "crop rectangle exceeds source image bounds", http.StatusBadRequest)
+			return
+		}
+		cropped, cropErr := bimg.NewImage(data).Process(bimg.Options{
+			Left: imageOptions.CropX, Top: imageOptions.CropY,
+			AreaWidth: imageOptions.CropW, AreaHeight: imageOptions.CropH,
+			StripMetadata: m.ImageStripMetadata,
+		})
+		if cropErr != nil {
+			http.Error(w, "image crop failed", http.StatusUnprocessableEntity)
+			return
+		}
+		data = cropped
+		sourceWidth, sourceHeight = imageOptions.CropW, imageOptions.CropH
 	}
-	opts := bimg.Options{Width: width, Height: height, Quality: quality, Gravity: gravity, StripMetadata: m.ImageStripMetadata}
+	outWidth, outHeight := estimateOutputSize(sourceWidth, sourceHeight, width, height, fit)
+	if outWidth <= 0 || outHeight <= 0 || outWidth > 8192 || outHeight > 8192 ||
+		int64(outWidth)*int64(outHeight) > 40_000_000 {
+		http.NotFound(w, r)
+		return
+	}
+	opts := bimg.Options{Width: width, Height: height, Quality: quality, Gravity: gravity, StripMetadata: m.ImageStripMetadata, Trim: imageOptions.Trim}
 	switch fit {
 	case "inside":
 		// Preserve aspect ratio and never enlarge beyond the source dimensions.
@@ -418,4 +464,14 @@ func validateResourcePath(rel string) error {
 		}
 	}
 	return nil
+}
+
+func isAllowedSourceFormat(format string, allowed []string) bool {
+	if len(allowed) == 0 {
+		allowed = filemap.DefaultImageAllowedFormats()
+	}
+	for _, candidate := range allowed {
+		if candidate == format { return true }
+	}
+	return false
 }
