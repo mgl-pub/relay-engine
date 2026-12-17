@@ -341,10 +341,10 @@ func (h *Handler) transform(w http.ResponseWriter, r *http.Request, data []byte,
 		return
 	}
 	sourceType := bimg.DetermineImageType(data)
-	switch bimg.ImageTypeName(sourceType) {
-	case "jpeg", "png", "webp", "avif":
-	default:
-		http.Error(w, "unsupported source image format", http.StatusUnsupportedMediaType); return
+	sourceFormat := bimg.ImageTypeName(sourceType)
+	if !isAllowedSourceFormat(sourceFormat, m.ImageAllowedFormats) {
+		http.Error(w, "unsupported source image format", http.StatusUnsupportedMediaType)
+		return
 	}
 	// Normalize EXIF orientation and explicit orientation transforms before
 	// validating or applying source-coordinate crop rectangles.
@@ -464,4 +464,14 @@ func validateResourcePath(rel string) error {
 		}
 	}
 	return nil
+}
+
+func isAllowedSourceFormat(format string, allowed []string) bool {
+	if len(allowed) == 0 {
+		allowed = filemap.DefaultImageAllowedFormats()
+	}
+	for _, candidate := range allowed {
+		if candidate == format { return true }
+	}
+	return false
 }
