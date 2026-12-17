@@ -25,7 +25,7 @@ func TestServeLocalCannotFollowSymlinkOutsideRoot(t *testing.T) {
 	h := &Handler{}
 	req := httptest.NewRequest(http.MethodGet, "/assets/leak.txt", nil)
 	rec := httptest.NewRecorder()
-	h.serveLocal(rec, req, filemap.Model{LocalRoot: root}, "/leak.txt")
+	h.serveLocal(rec, req, filemap.Model{LocalRoot: root}, "/leak.txt", imageParams{})
 
 	if strings.Contains(rec.Body.String(), "outside-secret") {
 		t.Fatal("local mapping exposed a file through an external symlink")
