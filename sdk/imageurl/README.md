@@ -27,6 +27,7 @@ func AvatarURL(relayBase string, fileMapID uint64, signingSecret []byte, sourceP
 		Secret:    signingSecret,
 	}
 	return signer.URL(relayBase+sourcePath, imageurl.Params{
+		Preset:   "avatar",
 		Width:    256,
 		Height:   256,
 		Quality:  82,
