@@ -31,7 +31,15 @@ type Params struct {
 	Format   string `json:"f,omitempty"`
 	Fit      string `json:"fit,omitempty"`
 	Position string `json:"p,omitempty"`
-	Expires  int64  `json:"e"`
+	Rotate int `json:"r,omitempty"`
+	Flip bool `json:"fl,omitempty"`
+	Flop bool `json:"fo,omitempty"`
+	CropX int `json:"cx,omitempty"`
+	CropY int `json:"cy,omitempty"`
+	CropW int `json:"cw,omitempty"`
+	CropH int `json:"ch,omitempty"`
+	Trim bool `json:"tr,omitempty"`
+	Expires int64 `json:"e"`
 }
 
 type payload Params
@@ -124,6 +132,25 @@ func validate(p Params) error {
 	case "", "center", "top", "right", "bottom", "left", "smart":
 	default:
 		return errors.New("imageurl: unsupported crop position")
+	}
+	switch p.Rotate {
+	case 0, 90, 180, 270:
+	default:
+		return errors.New("imageurl: rotation must be 0, 90, 180, or 270")
+	}
+	if p.CropX < 0 || p.CropY < 0 || p.CropW < 0 || p.CropH < 0 ||
+		p.CropX > 8192 || p.CropY > 8192 || p.CropW > 8192 || p.CropH > 8192 {
+		return errors.New("imageurl: crop rectangle is out of range")
+	}
+	cropFields := 0
+	for _, value := range []int{p.CropX, p.CropY, p.CropW, p.CropH} {
+		if value > 0 { cropFields++ }
+	}
+	if cropFields != 0 && cropFields != 4 {
+		return errors.New("imageurl: crop requires cx, cy, cw, and ch")
+	}
+	if cropFields == 4 && (p.CropX+p.CropW > 8192 || p.CropY+p.CropH > 8192) {
+		return errors.New("imageurl: crop rectangle exceeds the supported bounds")
 	}
 	fit := p.Fit
 	if fit == "" {
