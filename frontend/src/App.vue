@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
-type FileMap = {id:number;name:string;path_prefix:string;source_type:string;backend_url?:string;local_root?:string;auth_mode:string;token_source:string;token_header?:string;token_cookie?:string;jwt_secret_configured:boolean;jwt_issuer?:string;jwt_audience?:string;remote_auth_url?:string;image_enabled:boolean;image_format:string;image_quality:number;image_signing_secret_configured:boolean;image_strip_metadata:boolean;enabled:boolean}
+type FileMap = {id:number;name:string;path_prefix:string;source_type:string;backend_url?:string;local_root?:string;auth_mode:string;token_source:string;token_header?:string;token_cookie?:string;jwt_secret_configured:boolean;jwt_issuer?:string;jwt_audience?:string;remote_auth_url?:string;image_enabled:boolean;image_format:string;image_quality:number;image_signing_secret_configured:boolean;image_strip_metadata:boolean;image_allowed_formats:string[];image_presets:{name:string;width:number;height:number;quality:number;format:string;fit:string;position:string;rotate:number;flip:boolean;flop:boolean;trim:boolean}[];enabled:boolean}
 const token=ref(sessionStorage.getItem('relay_admin_token')||'')
 const authenticated=ref(false)
 const maps=ref<FileMap[]>([])
@@ -16,7 +16,7 @@ const cacheTTLMinutes=computed({get:()=>serviceSettings.value.cache_ttl_seconds/
 const cacheMaxMiB=computed({get:()=>serviceSettings.value.cache_max_bytes/(1024*1024),set:(value:number)=>serviceSettings.value.cache_max_bytes=Math.round(value*1024*1024)})
 const activeCount=computed(()=>maps.value.filter(m=>m.enabled).length)
 const imageCount=computed(()=>maps.value.filter(m=>m.image_enabled).length)
-const defaults=()=>({name:'',path_prefix:'/images/',source_type:'http',backend_url:'',local_root:'',auth_mode:'none',token_source:'bearer',token_header:'',token_cookie:'',jwt_secret:'',jwt_issuer:'',jwt_audience:'',remote_auth_url:'',image_enabled:false,image_format:'original',image_quality:82,image_signing_secret:'',image_strip_metadata:true,enabled:true})
+const defaults=()=>({name:'',path_prefix:'/images/',source_type:'http',backend_url:'',local_root:'',auth_mode:'none',token_source:'bearer',token_header:'',token_cookie:'',jwt_secret:'',jwt_issuer:'',jwt_audience:'',remote_auth_url:'',image_enabled:false,image_format:'original',image_quality:82,image_signing_secret:'',image_strip_metadata:true,image_allowed_formats:['jpeg','png','webp','avif'],image_presets:[{name:'avatar',width:256,height:256,quality:82,format:'webp',fit:'cover',position:'smart',rotate:0,flip:false,flop:false,trim:false},{name:'thumbnail',width:640,height:360,quality:82,format:'webp',fit:'cover',position:'smart',rotate:0,flip:false,flop:false,trim:false},{name:'card',width:1200,height:630,quality:84,format:'webp',fit:'cover',position:'smart',rotate:0,flip:false,flop:false,trim:false}],enabled:true})
 const headers=()=>({Authorization:'Bearer '+token.value,'Content-Type':'application/json'})
 async function api(path:string,init:RequestInit={}){const res=await fetch('/api/v1'+path,{...init,headers:{...headers(),...(init.headers||{})}});if(!res.ok){const body=await res.json().catch(()=>({}));throw new Error(body.error||res.statusText)}return res.status===204?null:res.json()}
 async function loadSettings(){try{serviceSettings.value=await api('/settings')}catch(e:any){ElMessage.error('读取服务设置失败：'+e.message)}}
@@ -24,7 +24,9 @@ async function load(){loading.value=true;try{const data=await api('/file-maps');
 async function saveSettings(){try{serviceSettings.value=await api('/settings',{method:'PUT',body:JSON.stringify(serviceSettings.value)});ElMessage.success('缓存设置已保存并立即生效')}catch(e:any){ElMessage.error(e.message)}}
 function login(){sessionStorage.setItem('relay_admin_token',token.value);load()}
 function openCreate(){editing.value=null;form.value=defaults();dialog.value=true}
-function openEdit(row:FileMap){editing.value=row.id;form.value={...defaults(),...row,jwt_secret:'',image_signing_secret:''};dialog.value=true}
+function openEdit(row:FileMap){editing.value=row.id;form.value={...defaults(),...row,image_allowed_formats:row.image_allowed_formats||['jpeg','png','webp','avif'],image_presets:row.image_presets||[],jwt_secret:'',image_signing_secret:''};dialog.value=true}
+function addPreset(){form.value.image_presets.push({name:'new-preset',width:400,height:300,quality:82,format:'webp',fit:'cover',position:'center',rotate:0,flip:false,flop:false,trim:false})}
+function removePreset(index:number){form.value.image_presets.splice(index,1)}
 async function save(){try{await api(editing.value?'/file-maps/'+editing.value:'/file-maps',{method:editing.value?'PUT':'POST',body:JSON.stringify(form.value)});ElMessage.success('映射已保存并生效');dialog.value=false;await load()}catch(e:any){ElMessage.error(e.message)}}
 async function remove(row:FileMap){try{await ElMessageBox.confirm('删除映射「'+row.name+'」？','确认删除',{type:'warning'});await api('/file-maps/'+row.id,{method:'DELETE'});ElMessage.success('已删除');await load()}catch(e:any){if(e!=='cancel')ElMessage.error(e.message)}}
 onMounted(()=>{if(token.value)load()})
@@ -98,6 +100,21 @@ onMounted(()=>{if(token.value)load()})
           <el-form-item label="默认输出编码"><el-select v-model="form.image_format" style="width:100%"><el-option label="保持原格式" value="original"/><el-option label="自动协商（AVIF / WebP）" value="auto"/><el-option label="WebP" value="webp"/><el-option label="AVIF" value="avif"/><el-option label="JPEG" value="jpeg"/><el-option label="PNG" value="png"/></el-select></el-form-item>
           <el-form-item label="默认编码质量"><div class="quality-control"><el-slider v-model="form.image_quality" :min="1" :max="100"/><el-input-number v-model="form.image_quality" :min="1" :max="100" controls-position="right"/></div></el-form-item>
           <el-form-item label="图片 URL 加密密钥"><el-input v-model="form.image_signing_secret" type="password" show-password :placeholder="editing && form.image_signing_secret_configured ? '留空则保留现有密钥' : '至少 32 个字符，用于生成不透明加密令牌'"/></el-form-item>
+          <el-form-item label="允许的源图片格式"><el-select v-model="form.image_allowed_formats" multiple style="width:100%" placeholder="选择允许处理的输入格式"><el-option label="JPEG" value="jpeg"/><el-option label="PNG" value="png"/><el-option label="WebP" value="webp"/><el-option label="AVIF" value="avif"/></el-select></el-form-item>
+          <el-form-item label="图片预设">
+            <div class="preset-editor">
+              <div class="preset-toolbar"><span class="field-hint">预设名称可用于服务端 SDK 生成固定规格图片 URL。</span><el-button size="small" @click="addPreset">＋ 添加预设</el-button></div>
+              <el-table :data="form.image_presets" size="small" empty-text="尚未配置预设">
+                <el-table-column label="名称" min-width="110"><template #default="{row}"><el-input v-model="row.name" size="small"/></template></el-table-column>
+                <el-table-column label="宽" width="90"><template #default="{row}"><el-input-number v-model="row.width" :min="1" :max="4096" size="small" controls-position="right"/></template></el-table-column>
+                <el-table-column label="高" width="90"><template #default="{row}"><el-input-number v-model="row.height" :min="1" :max="4096" size="small" controls-position="right"/></template></el-table-column>
+                <el-table-column label="质量" width="90"><template #default="{row}"><el-input-number v-model="row.quality" :min="1" :max="100" size="small" controls-position="right"/></template></el-table-column>
+                <el-table-column label="格式" width="105"><template #default="{row}"><el-select v-model="row.format" size="small"><el-option label="WebP" value="webp"/><el-option label="AVIF" value="avif"/><el-option label="JPEG" value="jpeg"/><el-option label="PNG" value="png"/><el-option label="原格式" value="original"/><el-option label="自动" value="auto"/></el-select></template></el-table-column>
+                <el-table-column label="Fit" width="115"><template #default="{row}"><el-select v-model="row.fit" size="small"><el-option label="Cover" value="cover"/><el-option label="Inside" value="inside"/><el-option label="Contain" value="contain"/><el-option label="Fill" value="fill"/><el-option label="Outside" value="outside"/></el-select></template></el-table-column>
+                <el-table-column label="操作" width="65" fixed="right"><template #default="{$index}"><el-button link type="danger" @click="removePreset($index)">删除</el-button></template></el-table-column>
+              </el-table>
+            </div>
+          </el-form-item>
           <el-form-item><el-switch v-model="form.image_strip_metadata" active-text="转换时移除 EXIF / GPS 等元数据"/></el-form-item>
           <p class="field-hint">默认 URL 不需要处理参数。需要单独变换时，由你的服务端生成短期加密令牌，客户端只传一个 t 参数；明文 w/h/q 等参数会被拒绝。</p>
         </div>
