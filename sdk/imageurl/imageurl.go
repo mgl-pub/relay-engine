@@ -112,6 +112,9 @@ func (s Signer) URL(baseURL string, params Params) (string, error) {
 }
 
 func validate(p Params) error {
+	if len(p.Preset) > 40 {
+		return errors.New("imageurl: preset name exceeds 40 characters")
+	}
 	if p.Width < 0 || p.Height < 0 || p.Width > 4096 || p.Height > 4096 ||
 		int64(p.Width)*int64(p.Height) > 16_000_000 {
 		return errors.New("imageurl: dimensions exceed the 4096px / 16MP limit")
@@ -154,10 +157,10 @@ func validate(p Params) error {
 	if fit == "" {
 		fit = "inside"
 	}
-	if (fit == "cover" || fit == "fill") && (p.Width == 0 || p.Height == 0) {
+	if p.Preset == "" && (fit == "cover" || fit == "fill") && (p.Width == 0 || p.Height == 0) {
 		return errors.New("imageurl: cover and fill require both width and height")
 	}
-	if p.Position != "" && fit != "cover" {
+	if p.Preset == "" && p.Position != "" && fit != "cover" {
 		return errors.New("imageurl: crop position requires cover fit")
 	}
 	if strings.TrimSpace(p.Format) != p.Format {
