@@ -142,14 +142,11 @@ func validate(p Params) error {
 		p.CropX > 8192 || p.CropY > 8192 || p.CropW > 8192 || p.CropH > 8192 {
 		return errors.New("imageurl: crop rectangle is out of range")
 	}
-	cropFields := 0
-	for _, value := range []int{p.CropX, p.CropY, p.CropW, p.CropH} {
-		if value > 0 { cropFields++ }
+	cropRequested := p.CropX != 0 || p.CropY != 0 || p.CropW != 0 || p.CropH != 0
+	if cropRequested && (p.CropW == 0 || p.CropH == 0) {
+		return errors.New("imageurl: crop requires positive cw and ch")
 	}
-	if cropFields != 0 && cropFields != 4 {
-		return errors.New("imageurl: crop requires cx, cy, cw, and ch")
-	}
-	if cropFields == 4 && (p.CropX+p.CropW > 8192 || p.CropY+p.CropH > 8192) {
+	if cropRequested && (p.CropX+p.CropW > 8192 || p.CropY+p.CropH > 8192) {
 		return errors.New("imageurl: crop rectangle exceeds the supported bounds")
 	}
 	fit := p.Fit
