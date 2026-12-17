@@ -31,6 +31,7 @@ type Params struct {
 	Format   string `json:"f,omitempty"`
 	Fit      string `json:"fit,omitempty"`
 	Position string `json:"p,omitempty"`
+	Preset string `json:"preset,omitempty"`
 	Rotate int `json:"r,omitempty"`
 	Flip bool `json:"fl,omitempty"`
 	Flop bool `json:"fo,omitempty"`
