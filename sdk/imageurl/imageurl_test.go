@@ -16,7 +16,7 @@ func TestSignerProducesRelayCompatibleOpaqueToken(t *testing.T) {
 	secret := []byte(strings.Repeat("s", 32))
 	signer := Signer{FileMapID: 42, Secret: secret}
 	params := Params{
-		Width: 400, Height: 400, Quality: 82, Format: "webp",
+		Preset: "avatar", Width: 400, Height: 400, Quality: 82, Format: "webp",
 		Fit: "cover", Position: "smart", Expires: time.Now().Add(5 * time.Minute).Unix(),
 	}
 	token, err := signer.Sign(params)
@@ -46,7 +46,8 @@ func TestSignerProducesRelayCompatibleOpaqueToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.Width != params.Width || got.Height != params.Height || got.Quality != params.Quality ||
-		got.Format != params.Format || got.Fit != params.Fit || got.Position != params.Position || got.Expires != params.Expires {
+		got.Format != params.Format || got.Fit != params.Fit || got.Position != params.Position ||
+		got.Preset != params.Preset || got.Expires != params.Expires {
 		t.Fatalf("payload mismatch: got %+v, want %+v", got, params)
 	}
 	if _, err := aead.Open(nil, nonce, ciphertext, []byte("43")); err == nil {
