@@ -52,12 +52,13 @@ func (d *Disk) Get(key string) ([]byte, bool) {
 }
 
 func (d *Disk) Set(key string, data []byte) error {
+	if len(data) == 0 { return nil }
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	d.configMu.RLock()
 	maxBytes := d.maxBytes
 	d.configMu.RUnlock()
-	if len(data) == 0 || int64(len(data)) > maxBytes { return nil }
-	d.mu.Lock()
-	defer d.mu.Unlock()
+	if int64(len(data)) > maxBytes { return nil }
 	name := d.filename(key)
 	tmp, err := os.CreateTemp(d.dir, ".relay-cache-*")
 	if err != nil { return err }
