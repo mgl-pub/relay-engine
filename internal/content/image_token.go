@@ -119,6 +119,8 @@ func parseImageParams(m filemap.Model, r *http.Request) (imageParams, error) {
 		}
 		if !found { return params, errors.New("unknown image preset") }
 	}
+	if payload.Width != 0 { params.Width = payload.Width }
+	if payload.Height != 0 { params.Height = payload.Height }
 	if payload.Format != "" {
 		switch payload.Format { case "original", "auto", "webp", "avif", "jpeg", "png": default: return params, errors.New("unsupported image format") }
 		params.Format = payload.Format
@@ -151,8 +153,6 @@ func parseImageParams(m filemap.Model, r *http.Request) (imageParams, error) {
 		return params, errors.New("cover and fill require width and height")
 	}
 	if params.Position != "" && params.Fit != "cover" { return params, errors.New("crop position requires cover fit") }
-	if payload.Width != 0 { params.Width = payload.Width }
-	if payload.Height != 0 { params.Height = payload.Height }
 	if payload.Quality != 0 { params.Quality = payload.Quality }
 	if payload.Rotate != 0 { params.Rotate = payload.Rotate }
 	params.Flip = params.Flip || payload.Flip
