@@ -10,12 +10,18 @@ const loading=ref(false)
 const dialog=ref(false)
 const editing=ref<number|null>(null)
 const form=ref<any>({})
+const view=ref<'maps'|'settings'>('maps')
+const serviceSettings=ref({cache_ttl_seconds:3600,cache_max_bytes:536870912})
+const cacheTTLMinutes=computed({get:()=>serviceSettings.value.cache_ttl_seconds/60,set:(value:number)=>serviceSettings.value.cache_ttl_seconds=Math.round(value*60)})
+const cacheMaxMiB=computed({get:()=>serviceSettings.value.cache_max_bytes/(1024*1024),set:(value:number)=>serviceSettings.value.cache_max_bytes=Math.round(value*1024*1024)})
 const activeCount=computed(()=>maps.value.filter(m=>m.enabled).length)
 const imageCount=computed(()=>maps.value.filter(m=>m.image_enabled).length)
 const defaults=()=>({name:'',path_prefix:'/images/',source_type:'http',backend_url:'',local_root:'',auth_mode:'none',token_source:'bearer',token_header:'',token_cookie:'',jwt_secret:'',jwt_issuer:'',jwt_audience:'',remote_auth_url:'',image_enabled:false,image_format:'original',image_quality:82,image_signing_secret:'',image_strip_metadata:true,enabled:true})
 const headers=()=>({Authorization:'Bearer '+token.value,'Content-Type':'application/json'})
 async function api(path:string,init:RequestInit={}){const res=await fetch('/api/v1'+path,{...init,headers:{...headers(),...(init.headers||{})}});if(!res.ok){const body=await res.json().catch(()=>({}));throw new Error(body.error||res.statusText)}return res.status===204?null:res.json()}
-async function load(){loading.value=true;try{const data=await api('/file-maps');maps.value=data.items;authenticated.value=true}catch(e:any){authenticated.value=false;if(e.message!=='unauthorized')ElMessage.error(e.message)}finally{loading.value=false}}
+async function loadSettings(){try{serviceSettings.value=await api('/settings')}catch(e:any){ElMessage.error('读取服务设置失败：'+e.message)}}
+async function load(){loading.value=true;try{const data=await api('/file-maps');maps.value=data.items;authenticated.value=true;await loadSettings()}catch(e:any){authenticated.value=false;if(e.message!=='unauthorized')ElMessage.error(e.message)}finally{loading.value=false}}
+async function saveSettings(){try{serviceSettings.value=await api('/settings',{method:'PUT',body:JSON.stringify(serviceSettings.value)});ElMessage.success('缓存设置已保存并立即生效')}catch(e:any){ElMessage.error(e.message)}}
 function login(){sessionStorage.setItem('relay_admin_token',token.value);load()}
 function openCreate(){editing.value=null;form.value=defaults();dialog.value=true}
 function openEdit(row:FileMap){editing.value=row.id;form.value={...defaults(),...row,jwt_secret:'',image_signing_secret:''};dialog.value=true}
@@ -27,16 +33,18 @@ onMounted(()=>{if(token.value)load()})
 <div class="shell">
   <aside class="sidebar">
     <div class="brand"><div class="brand-mark">R</div><div><b>Relay Engine</b><small>CONTENT PROCESSING</small></div></div>
-    <div class="nav active">▦ <span>File Map</span></div>
+    <div class="nav" :class="{active:view==='maps'}" @click="view='maps'">▦ <span>File Map</span></div>
+    <div class="nav" :class="{active:view==='settings'}" @click="view='settings'">⚙ <span>服务设置</span></div>
     <div class="sidebar-foot">MVP · Content Resource Engine</div>
   </aside>
   <main class="main">
-    <header class="topbar"><span>控制台 <i>/</i> File Map</span><el-tag type="success" effect="light">服务运行中</el-tag></header>
-    <section class="page-head"><div><h1>文件映射</h1><p>管理内容资源入口、来源与处理策略。普通流量仍由 Nginx 处理。</p></div><el-button type="primary" size="large" @click="openCreate" :disabled="!authenticated">＋ 新增映射</el-button></section>
+    <header class="topbar"><span>控制台 <i>/</i> {{view==='maps'?'File Map':'服务设置'}}</span><el-tag type="success" effect="light">服务运行中</el-tag></header>
+    <section class="page-head"><div><h1>{{view==='maps'?'文件映射':'服务设置'}}</h1><p>{{view==='maps'?'管理内容资源入口、来源与处理策略。普通流量仍由 Nginx 处理。':'配置全局派生缓存策略，保存后立即应用于运行中的缓存。'}}</p></div><el-button v-if="view==='maps'" type="primary" size="large" @click="openCreate" :disabled="!authenticated">＋ 新增映射</el-button></section>
     <template v-if="!authenticated">
       <el-card class="login-card" shadow="never"><h2>管理认证</h2><p>请输入部署时设置的 RELAY_ADMIN_TOKEN。</p><el-input v-model="token" type="password" show-password placeholder="管理令牌" @keyup.enter="login"/><el-button type="primary" @click="login">连接管理服务</el-button></el-card>
     </template>
     <template v-else>
+      <template v-if="view==='maps'">
       <section class="stats">
         <div class="stat"><small>映射总数</small><strong>{{maps.length}}</strong><span>已配置资源入口</span></div>
         <div class="stat"><small>已启用</small><strong>{{activeCount}}</strong><span>正在生效</span></div>
@@ -53,6 +61,16 @@ onMounted(()=>{if(token.value)load()})
           <el-table-column label="状态" width="90"><template #default="{row}"><el-tag :type="row.enabled?'success':'info'">{{row.enabled?'启用':'停用'}}</el-tag></template></el-table-column>
           <el-table-column label="操作" width="150" fixed="right"><template #default="{row}"><el-button link type="primary" @click="openEdit(row)">编辑</el-button><el-button link type="danger" @click="remove(row)">删除</el-button></template></el-table-column>
         </el-table>
+      </el-card>
+      </template>
+      <el-card v-else class="table-card settings-card" shadow="never">
+        <div class="table-head"><div><h3>图片缓存</h3><p>仅影响派生处理结果缓存，不会修改源文件。</p></div></div>
+        <el-form label-position="top" class="settings-form">
+          <el-form-item label="缓存有效期（分钟）"><el-input-number v-model="cacheTTLMinutes" :min="1" :max="43200" :step="60" controls-position="right"/></el-form-item>
+          <el-form-item label="缓存最大容量（MiB）"><el-input-number v-model="cacheMaxMiB" :min="16" :max="1048576" :step="128" controls-position="right"/></el-form-item>
+          <p class="field-hint">有效期范围：1 分钟至 30 天。容量范围：16 MiB 至 1 TiB。达到容量上限后，系统按最早修改时间清理缓存；过期缓存会在读取或清理时移除。</p>
+          <el-button type="primary" @click="saveSettings">保存并应用</el-button>
+        </el-form>
       </el-card>
     </template>
   </main>
