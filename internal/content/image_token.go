@@ -43,6 +43,14 @@ type imageParams struct {
 	Format string
 	Fit string
 	Position string
+	Rotate int
+	Flip bool
+	Flop bool
+	CropX int
+	CropY int
+	CropW int
+	CropH int
+	Trim bool
 	Requested bool
 	Expires int64
 }
@@ -100,12 +108,35 @@ func parseImageParams(m filemap.Model, r *http.Request) (imageParams, error) {
 		switch payload.Position { case "center", "top", "right", "bottom", "left", "smart": default: return params, errors.New("unsupported crop position") }
 		params.Position = payload.Position
 	}
+	switch payload.Rotate {
+	case 0, 90, 180, 270:
+	default:
+		return params, errors.New("rotation must be 0, 90, 180, or 270")
+	}
+	if payload.CropX < 0 || payload.CropY < 0 || payload.CropW < 0 || payload.CropH < 0 ||
+		payload.CropX > 8192 || payload.CropY > 8192 || payload.CropW > 8192 || payload.CropH > 8192 {
+		return params, errors.New("crop rectangle is out of range")
+	}
+	cropFields := 0
+	for _, value := range []int{payload.CropX, payload.CropY, payload.CropW, payload.CropH} {
+		if value > 0 { cropFields++ }
+	}
+	if cropFields != 0 && cropFields != 4 {
+		return params, errors.New("manual crop requires cx, cy, cw, and ch")
+	}
+	if cropFields == 4 && (payload.CropW == 0 || payload.CropH == 0 ||
+		payload.CropX+payload.CropW > 8192 || payload.CropY+payload.CropH > 8192) {
+		return params, errors.New("crop rectangle exceeds the supported image bounds")
+	}
 	if (params.Fit == "cover" || params.Fit == "fill") && (payload.Width == 0 || payload.Height == 0) {
 		return params, errors.New("cover and fill require width and height")
 	}
 	if params.Position != "" && params.Fit != "cover" { return params, errors.New("crop position requires cover fit") }
 	params.Width, params.Height = payload.Width, payload.Height
 	if payload.Quality != 0 { params.Quality = payload.Quality }
+	params.Rotate, params.Flip, params.Flop = payload.Rotate, payload.Flip, payload.Flop
+	params.CropX, params.CropY, params.CropW, params.CropH = payload.CropX, payload.CropY, payload.CropW, payload.CropH
+	params.Trim = payload.Trim
 	params.Requested = true
 	params.Expires = payload.Expires
 	return params, nil
